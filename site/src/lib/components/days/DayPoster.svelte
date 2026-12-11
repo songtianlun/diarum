@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Day, DayTag, Milestone } from '$lib/api/days';
 	import TagChip from './TagChip.svelte';
-	import { countDay, diffDays, spanBetween, weekday, formatCount } from '$lib/utils/days';
+	import { countDate, countDay, diffDays, spanBetween, weekday, formatCount } from '$lib/utils/days';
 	import { t, locale } from '$lib/i18n';
 
 	/**
@@ -54,9 +54,10 @@
 	}
 
 	function relative(date: string): string {
-		const n = diffDays(today, date);
-		if (n === 0) return $t('days.todayShort');
-		return n > 0 ? $t('days.inDays', { n: n.toLocaleString(intl) }) : $t('days.agoDays', { n: (-n).toLocaleString(intl) });
+		const count = countDate(date, day.include_start, today);
+		const n = count.days.toLocaleString(intl);
+		if (count.direction === 'today') return $t('days.todayShort');
+		return count.direction === 'future' ? $t('days.inDays', { n }) : $t('days.agoDays', { n });
 	}
 
 	function split(date: string): { md: string; y: string } {

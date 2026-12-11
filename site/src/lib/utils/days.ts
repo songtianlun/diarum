@@ -96,6 +96,15 @@ export function countDay(
 	return { target, days: -diff + (day.include_start ? 1 : 0), direction: 'past', ref, ended };
 }
 
+/**
+ * How far a single date, such as a milestone, is from today, counted the
+ * same way as the day it belongs to: with include_start a date already
+ * reached counts itself, so one reached today is "day 1".
+ */
+export function countDate(date: string, includeStart: boolean, today = getToday()): DayCount {
+	return countDay({ date, repeat: '', include_start: includeStart }, today);
+}
+
 export interface Span {
 	years: number;
 	months: number;
