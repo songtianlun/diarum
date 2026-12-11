@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-	import { countDay, diffDays, timeDomain, axisTicks, weekday } from '$lib/utils/days';
+	import { countDate, countDay, diffDays, timeDomain, axisTicks, weekday } from '$lib/utils/days';
 	import GanttTip, { type TipContent } from './GanttTip.svelte';
 	import GanttViewport, { type OverviewRow } from './GanttViewport.svelte';
 	import { locale, t } from '$lib/i18n';
@@ -95,7 +95,7 @@
 			: $t('days.milestones.offsetBefore', { n: (-n).toLocaleString(intl) });
 	}
 
-	/** Counting up from a past moment, down to a future one; the day itself counts the way its board does. */
+	/** Counting up from a past moment, down to a future one; the day itself counts the way its board does (end date included), and milestones follow its include_start setting. */
 	function relative(item: GanttItem): string {
 		if (item.origin) {
 			const count = countDay({ date: item.date, repeat: '', include_start: includeStart, end: endItem?.date }, today);
@@ -108,9 +108,10 @@
 						: $t('days.agoDays', { n });
 			return count.ended ? `${label} · ${$t('days.endedShort')}` : label;
 		}
-		const n = diffDays(today, item.date);
-		if (n === 0) return $t('days.todayShort');
-		return n > 0 ? $t('days.inDays', { n: n.toLocaleString(intl) }) : $t('days.agoDays', { n: (-n).toLocaleString(intl) });
+		const count = countDate(item.date, includeStart, today);
+		const n = count.days.toLocaleString(intl);
+		if (count.direction === 'today') return $t('days.todayShort');
+		return count.direction === 'future' ? $t('days.inDays', { n }) : $t('days.agoDays', { n });
 	}
 
 	function describe(row: Row): TipContent {

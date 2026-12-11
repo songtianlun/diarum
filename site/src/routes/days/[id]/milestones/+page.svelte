@@ -8,7 +8,7 @@
 	import MilestoneGantt, { type GanttItem } from '$lib/components/days/MilestoneGantt.svelte';
 	import { getDay, deleteMilestone, type Day, type Milestone } from '$lib/api/days';
 	import { isAuthenticated } from '$lib/api/client';
-	import { countDay, diffDays, weekday } from '$lib/utils/days';
+	import { countDate, countDay, diffDays, weekday } from '$lib/utils/days';
 	import { getToday } from '$lib/utils/date';
 	import { t, locale } from '$lib/i18n';
 
@@ -133,7 +133,7 @@
 	}
 
 	function relativeLabel(date: string, origin = false): string {
-		// The day itself counts the way its board does, start day included or not.
+		// The day itself counts the way its board does; milestones follow its include_start setting too.
 		if (origin && day) {
 			const count = countDay({ date, repeat: '', include_start: day.include_start, end: day.end }, today);
 			const label =
@@ -144,9 +144,9 @@
 						: $t('days.agoDays', { n: count.days });
 			return count.ended ? `${label} · ${$t('days.endedShort')}` : label;
 		}
-		const n = diffDays(today, date);
-		if (n === 0) return $t('days.todayShort');
-		return n > 0 ? $t('days.inDays', { n }) : $t('days.agoDays', { n: -n });
+		const count = countDate(date, day?.include_start ?? false, today);
+		if (count.direction === 'today') return $t('days.todayShort');
+		return count.direction === 'future' ? $t('days.inDays', { n: count.days }) : $t('days.agoDays', { n: count.days });
 	}
 
 	function selectGantt(item: GanttItem) {
