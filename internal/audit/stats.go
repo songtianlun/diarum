@@ -364,4 +364,5 @@ var actionLabels = map[string][]string{
 	ActionAdminVisits:    {"visitor statistics settings", "访客统计设置"},
 	ActionAdminVisitPull: {"pull visit archive", "拉取访客归档", "拉取"},
 	ActionAdminVisitDrop: {"unload pulled visits", "卸载访客记录"},
+	ActionAdminIdentity:  {"single sign-on link", "sso", "单点登录"},
 }

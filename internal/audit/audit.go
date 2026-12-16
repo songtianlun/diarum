@@ -60,6 +60,8 @@ const (
 	ActionAdminVisitPull = "admin.visits_pull"
 	ActionAdminVisitDrop = "admin.visits_unload"
 	ActionAdminHolidays  = "admin.holidays_settings"
+	// ActionAdminIdentity is a single sign-on link changed from the command line.
+	ActionAdminIdentity = "admin.identity_link"
 )
 
 // Sources describe which entry point performed an action.

@@ -81,6 +81,60 @@ export async function register(data: RegisterData) {
 	}
 }
 
+/** What the sign-in page offers on this installation. */
+export interface AuthConfig {
+	/** Whether anyone may create an account with a password. */
+	registration: boolean;
+	passwordLogin: 'all' | 'admin';
+	oidc: { enabled: boolean; name?: string };
+}
+
+/** Where the browser goes to sign in through the identity provider. */
+export const oidcLoginUrl = '/api/v1/auth/oidc/login';
+
+/**
+ * Ask the server what the sign-in page should offer. Servers without the
+ * endpoint, and any failure, mean the classic page: password sign-in and
+ * open registration.
+ */
+export async function fetchAuthConfig(): Promise<AuthConfig> {
+	const fallback: AuthConfig = { registration: true, passwordLogin: 'all', oidc: { enabled: false } };
+	try {
+		const response = await fetch('/api/v1/auth/config');
+		if (!response.ok) return fallback;
+		const data = await response.json();
+		return {
+			registration: data?.registration !== false,
+			passwordLogin: data?.passwordLogin === 'admin' ? 'admin' : 'all',
+			oidc: { enabled: data?.oidc?.enabled === true, name: data?.oidc?.name || undefined }
+		};
+	} catch {
+		return fallback;
+	}
+}
+
+/**
+ * Collect the session after coming back from the identity provider. The
+ * server recognises this browser by a cookie scripts cannot read, so there
+ * is nothing to send.
+ */
+export async function completeOidcLogin() {
+	try {
+		const response = await fetch('/api/v1/auth/oidc/exchange', {
+			method: 'POST',
+			credentials: 'same-origin'
+		});
+		const data = await response.json();
+		if (!response.ok || !data?.token || !data?.record) {
+			return { success: false, error: data?.message as string | undefined };
+		}
+		pb.authStore.save(data.token, data.record);
+		return { success: true };
+	} catch {
+		return { success: false, error: undefined };
+	}
+}
+
 /**
  * Logout current user. The server is told first so the sign-out is audited;
  * the local session is cleared regardless of whether that call succeeds.

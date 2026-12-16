@@ -1,6 +1,15 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { login, register, type LoginCredentials, type RegisterData } from '$lib/api/auth';
+	import {
+		login,
+		register,
+		fetchAuthConfig,
+		completeOidcLogin,
+		oidcLoginUrl,
+		type AuthConfig,
+		type LoginCredentials,
+		type RegisterData
+	} from '$lib/api/auth';
 	import { onMount } from 'svelte';
 	import { isAuthenticated } from '$lib/api/client';
 	import Footer from '$lib/components/ui/Footer.svelte';
@@ -22,11 +31,35 @@
 		passwordConfirm: ''
 	};
 
-	onMount(() => {
+	// Until the server says otherwise the page is the classic one, so an
+	// older server (or a failed request) still gets a working sign-in form.
+	let authConfig: AuthConfig = { registration: true, passwordLogin: 'all', oidc: { enabled: false } };
+
+	onMount(async () => {
 		if ($isAuthenticated) {
 			const today = new Date().toISOString().split('T')[0];
 			goto(`/diary/${today}`);
+			return;
 		}
+
+		// Coming back from the identity provider: the fragment only says how
+		// it went. Take it out of the address bar and history either way.
+		const outcome = window.location.hash;
+		if (outcome.startsWith('#oidc=')) {
+			history.replaceState(null, '', window.location.pathname);
+			loading = true;
+			const result = outcome === '#oidc=ok' ? await completeOidcLogin() : { success: false };
+			loading = false;
+			if (result.success) {
+				const today = new Date().toISOString().split('T')[0];
+				goto(`/diary/${today}`);
+				return;
+			}
+			error = outcome === '#oidc=denied' ? $t('login.ssoDenied') : $t('login.ssoFailed');
+		}
+
+		authConfig = await fetchAuthConfig();
+		if (!authConfig.registration) activeTab = 'login';
 	});
 
 	async function handleLogin() {
@@ -82,20 +115,39 @@
 					>
 						{$t('login.loginTab')}
 					</button>
-					<button
-						class="flex-1 py-2 px-4 text-center text-sm font-medium transition-all duration-200
-							   {activeTab === 'register'
-							? 'text-primary border-b-2 border-primary'
-							: 'text-muted-foreground hover:text-foreground'}"
-						on:click={() => { activeTab = 'register'; error = ''; }}
-					>
-						{$t('login.registerTab')}
-					</button>
+					{#if authConfig.registration}
+						<button
+							class="flex-1 py-2 px-4 text-center text-sm font-medium transition-all duration-200
+								   {activeTab === 'register'
+								? 'text-primary border-b-2 border-primary'
+								: 'text-muted-foreground hover:text-foreground'}"
+							on:click={() => { activeTab = 'register'; error = ''; }}
+						>
+							{$t('login.registerTab')}
+						</button>
+					{/if}
 				</div>
 
 				{#if error}
 					<div class="mb-4 p-3 bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 rounded-lg text-sm animate-fade-in">
 						{error}
+					</div>
+				{/if}
+
+				{#if authConfig.oidc.enabled && activeTab === 'login'}
+					<!-- A plain link: signing in this way is a full-page trip to the identity provider. -->
+					<a
+						href={oidcLoginUrl}
+						data-sveltekit-reload
+						class="block w-full py-2.5 px-4 bg-primary text-primary-foreground rounded-lg font-medium text-center
+							   hover:opacity-90 transition-all duration-200"
+					>
+						{$t('login.ssoButton', { name: authConfig.oidc.name || 'SSO' })}
+					</a>
+					<div class="flex items-center gap-3 my-4 text-xs text-muted-foreground">
+						<div class="flex-1 border-t border-border"></div>
+						{$t('login.ssoOr')}
+						<div class="flex-1 border-t border-border"></div>
 					</div>
 				{/if}
 

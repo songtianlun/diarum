@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -27,10 +28,17 @@ func RegisterAuthRoutes(e *echo.Echo, store *store.Store, authService *auth.Serv
 		}
 
 		user, err := store.GetUserByIdentity(body.UsernameOrEmail)
-		if err != nil || !authService.VerifyPassword(user.PasswordHash, body.Password) {
+		// The password is checked before the policy, and both failures answer
+		// alike, so the reply never tells a guesser which accounts are admins.
+		passwordOK := err == nil && authService.VerifyPassword(user.PasswordHash, body.Password)
+		blocked := passwordOK && !authService.PasswordLoginAllowed(user)
+		if !passwordOK || blocked {
 			// Failed attempts are recorded with the identity tried, whether or
 			// not it exists, so guessing and credential stuffing stand out.
 			detail := map[string]any{"identity": truncate(strings.TrimSpace(body.UsernameOrEmail), 100), "known": err == nil}
+			if blocked {
+				detail["reason"] = "password_login_disabled"
+			}
 			if err == nil {
 				recordAuditFor(c, user.ID, user.Username, audit.SourceWeb, audit.ActionAuthLoginFail, "", detail)
 			} else {
@@ -83,11 +91,29 @@ func RegisterAuthRoutes(e *echo.Echo, store *store.Store, authService *auth.Serv
 			return badRequest("passwords do not match", nil)
 		}
 
+		// With registration closed only the first account may still be
+		// created, so a new installation can be given its admin. The cheap
+		// check comes first; CreateFirstUser repeats it atomically.
+		create := store.CreateUser
+		if !authService.Policy.RegistrationOpen {
+			hasUsers, err := store.HasUsers()
+			if err != nil {
+				return serverError("Failed to check registration", err)
+			}
+			if hasUsers {
+				return registrationClosed(c, body.Username)
+			}
+			create = store.CreateFirstUser
+		}
+
 		hash, err := authService.HashPassword(body.Password)
 		if err != nil {
 			return serverError("Failed to hash password", err)
 		}
-		user, err := store.CreateUser(body.Username, body.Email, hash)
+		user, err := create(body.Username, body.Email, hash)
+		if errors.Is(err, errRegistrationClosed) {
+			return registrationClosed(c, body.Username)
+		}
 		if err != nil {
 			recordAuditFor(c, "", "", audit.SourceWeb, audit.ActionAuthRegister, truncate(body.Username, 100), map[string]any{"failed": true})
 			return badRequest("Failed to create user", err)
@@ -96,4 +122,15 @@ func RegisterAuthRoutes(e *echo.Echo, store *store.Store, authService *auth.Serv
 
 		return c.JSON(http.StatusOK, user)
 	})
+}
+
+// errRegistrationClosed is named here because the handlers above shadow the
+// store package with their store argument.
+var errRegistrationClosed = store.ErrRegistrationClosed
+
+// registrationClosed refuses an attempt to register on a site that only
+// takes new accounts through its identity provider, and records it.
+func registrationClosed(c echo.Context, username string) error {
+	recordAuditFor(c, "", "", audit.SourceWeb, audit.ActionAuthRegister, truncate(username, 100), map[string]any{"failed": true, "reason": "registration_closed"})
+	return forbidden("Registration is disabled")
 }
