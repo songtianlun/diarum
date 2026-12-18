@@ -64,7 +64,7 @@ var ErrArchiveDisabled = errors.New("S3 archive is not enabled or not fully conf
 
 // ErrSystemS3Unavailable is returned when the archive uses the system S3 but
 // none is configured.
-var ErrSystemS3Unavailable = errors.New("the system S3 storage is not configured; set it up under Admin → S3 storage or choose a custom S3")
+var ErrSystemS3Unavailable = errors.New("the chosen system S3 service is not available for log archives; check it under Admin → S3 storage or choose a custom S3")
 
 // ErrArchiveNotFound is returned when a day has no archive object.
 var ErrArchiveNotFound = errors.New("no archive for this day")
@@ -90,8 +90,11 @@ type ArchiveSettings struct {
 	Enabled bool `json:"enabled"`
 	// Source is ArchiveSourceSystem (the admin-managed system S3, writing to
 	// <global prefix>/audit/) or ArchiveSourceCustom (S3 below, with its own prefix).
-	Source string          `json:"source"`
-	S3     backup.S3Config `json:"s3"`
+	Source string `json:"source"`
+	// SystemID is the system S3 service used by the system source; empty
+	// means the default one.
+	SystemID string          `json:"system_id"`
+	S3       backup.S3Config `json:"s3"`
 	// RetentionDays is how many days of archives are kept in the bucket.
 	RetentionDays int `json:"retention_days"`
 }
@@ -123,6 +126,7 @@ func (s Settings) Validate() (Settings, error) {
 	default:
 		return s, errors.New("archive source must be system or custom")
 	}
+	s.Archive.SystemID = strings.TrimSpace(s.Archive.SystemID)
 	s.Archive.S3 = s.Archive.S3.Normalized()
 	if s.Archive.S3.Prefix == "" {
 		s.Archive.S3.Prefix = DefaultArchivePrefix
@@ -146,7 +150,7 @@ func (a *archiver) target(s Settings) (cfg backup.S3Config, ok bool) {
 	if a.system == nil {
 		return backup.S3Config{}, false
 	}
-	cfg, ok = a.system()
+	cfg, ok = a.system(s.Archive.SystemID)
 	cfg = cfg.Normalized()
 	if cfg.Prefix == "" {
 		cfg.Prefix = DefaultArchivePrefix
@@ -729,14 +733,14 @@ func (l *Logger) RemovePulled(date string) error {
 	return os.Remove(l.filePath(date, true))
 }
 
-// UsesSystemS3 reports whether the archive is switched on and uses the
-// system S3.
-func (l *Logger) UsesSystemS3() bool {
+// SystemS3InUse returns the system S3 service ID the archive is switched on
+// with ("" for the default one); ok is false when it does not use one.
+func (l *Logger) SystemS3InUse() (id string, ok bool) {
 	if l == nil {
-		return false
+		return "", false
 	}
 	s := l.archiver.current()
-	return s.Archive.Enabled && s.Archive.Source == ArchiveSourceSystem
+	return s.Archive.SystemID, s.Archive.Enabled && s.Archive.Source == ArchiveSourceSystem
 }
 
 // ArchiveTarget returns the connection the archive uses, prefix included;
@@ -748,19 +752,19 @@ func (l *Logger) ArchiveTarget() (backup.S3Config, bool) {
 	return l.archiver.target(l.archiver.current())
 }
 
-// SystemS3Path returns the folder the archive writes to on the system S3,
-// e.g. "diarum/audit/"; ok is false while the system S3 is not configured.
-func (l *Logger) SystemS3Path() (path string, ok bool) {
+// SystemS3Path returns the folder the archive writes to on the system S3
+// service id, e.g. "diarum/audit/"; ok is false while it is not offered.
+func (l *Logger) SystemS3Path(id string) (path string, ok bool) {
 	if l == nil {
 		return "", false
 	}
-	target, ok := l.archiver.target(Settings{Archive: ArchiveSettings{Source: ArchiveSourceSystem}})
+	target, ok := l.archiver.target(Settings{Archive: ArchiveSettings{Source: ArchiveSourceSystem, SystemID: id}})
 	return archivePrefix(target), ok
 }
 
 // TestArchive checks that the bucket can be listed, written and cleaned up.
 // For a custom source an empty secret means the stored one.
-func (l *Logger) TestArchive(ctx context.Context, source string, cfg backup.S3Config) error {
+func (l *Logger) TestArchive(ctx context.Context, source, systemID string, cfg backup.S3Config) error {
 	if l == nil {
 		return errors.New("audit logging is disabled")
 	}
@@ -773,7 +777,7 @@ func (l *Logger) TestArchive(ctx context.Context, source string, cfg backup.S3Co
 	if cfg.Secret == "" {
 		cfg.Secret = l.archiver.current().Archive.S3.Secret
 	}
-	target, ok := l.archiver.target(Settings{Archive: ArchiveSettings{Source: source, S3: cfg}})
+	target, ok := l.archiver.target(Settings{Archive: ArchiveSettings{Source: source, SystemID: systemID, S3: cfg}})
 	if !ok {
 		if source == ArchiveSourceSystem {
 			return ErrSystemS3Unavailable

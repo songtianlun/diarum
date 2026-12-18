@@ -26,6 +26,7 @@ const (
 	KeyForcePathStyle = "backup.s3.force_path_style"
 	KeyPrefix         = "backup.s3.prefix"
 	KeySource         = "backup.s3.source"
+	KeySystemID       = "backup.s3.system_id"
 	KeyAutoEnabled    = "backup.auto_enabled"
 	KeySchedule       = "backup.schedule"
 	KeyTimezone       = "backup.timezone"
@@ -47,10 +48,11 @@ const (
 	SourceCustom = "custom"
 )
 
-// SystemS3Func returns the system S3 connection for one use, with Prefix set
-// to the folder that use writes under. ok is false when the system S3 is not
-// configured (or, for user backups, not offered to users).
-type SystemS3Func func() (cfg S3Config, ok bool)
+// SystemS3Func returns the connection of the system S3 service id for one
+// use, with Prefix set to the folder that use writes under. An empty id
+// means the default service. ok is false when that service does not exist,
+// is incomplete or is not offered for the use.
+type SystemS3Func func(id string) (cfg S3Config, ok bool)
 
 // JoinPrefix joins prefix segments into one normalized prefix.
 func JoinPrefix(parts ...string) string {
@@ -102,7 +104,10 @@ func NormalizePrefix(prefix string) string {
 type Settings struct {
 	Enabled bool `json:"enabled"`
 	// Source is SourceSystem (the server's shared S3) or SourceCustom (S3).
-	Source      string   `json:"source"`
+	Source string `json:"source"`
+	// SystemID is the system S3 service used when Source is SourceSystem;
+	// empty means the default one.
+	SystemID    string   `json:"system_id"`
 	S3          S3Config `json:"s3"`
 	AutoEnabled bool     `json:"auto_enabled"`
 	Schedule    string   `json:"schedule"`
@@ -141,6 +146,7 @@ func LoadSettings(cfg *config.ConfigService, userID string) (Settings, error) {
 		Prefix:         str(KeyPrefix),
 	}.Normalized()
 	out.Source = NormalizeSource(str(KeySource), out.S3)
+	out.SystemID = strings.TrimSpace(str(KeySystemID))
 	out.AutoEnabled = flag(KeyAutoEnabled)
 	out.Schedule = strings.TrimSpace(str(KeySchedule))
 	out.Timezone = strings.TrimSpace(str(KeyTimezone))
@@ -160,6 +166,7 @@ func (s Settings) Values() map[string]any {
 	return map[string]any{
 		KeyEnabled:        s.Enabled,
 		KeySource:         s.Source,
+		KeySystemID:       s.SystemID,
 		KeyBucket:         s.S3.Bucket,
 		KeyRegion:         s.S3.Region,
 		KeyEndpoint:       s.S3.Endpoint,

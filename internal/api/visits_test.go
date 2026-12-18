@@ -59,7 +59,7 @@ func newVisitTestEnv(t *testing.T, enable bool) *visitTestEnv {
 	RegisterPublicRoutes(e, s)
 	RegisterMCPRoutes(e, s, "test")
 	RegisterVisitRoutes(e, s, authService.Middleware, tracker)
-	RegisterAdminVisitRoutes(e, s, authService.Middleware, tracker)
+	RegisterAdminVisitRoutes(e, s, authService.Middleware, tracker, nil)
 	env.e = e
 
 	hash, _ := authService.HashPassword("pw")
@@ -460,7 +460,7 @@ func TestAdminVisitRoutesWithoutTracker(t *testing.T) {
 	user := newTestUser(t, s)
 	e := echo.New()
 	RegisterVisitRoutes(e, s, authMiddlewareFor(user), nil)
-	RegisterAdminVisitRoutes(e, s, authMiddlewareFor(&store.User{ID: user.ID, Role: store.RoleAdmin}), nil)
+	RegisterAdminVisitRoutes(e, s, authMiddlewareFor(&store.User{ID: user.ID, Role: store.RoleAdmin}), nil, nil)
 	e.Use(VisitMiddleware(nil, s))
 	rec := performRequest(t, e, http.MethodGet, "/api/v1/admin/visits/settings", nil, nil)
 	if rec.Code != http.StatusInternalServerError {

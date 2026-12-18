@@ -57,7 +57,7 @@ func (s *Store) MediaPublicURL(media *Media) (string, bool) {
 	if media == nil || media.Storage != MediaStorageS3 {
 		return "", false
 	}
-	cfg := s.userS3Config(media.Owner)
+	cfg := s.mediaS3Config(media)
 	if cfg == nil || cfg.PublicURL == "" {
 		return "", false
 	}

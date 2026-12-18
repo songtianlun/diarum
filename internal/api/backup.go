@@ -14,6 +14,7 @@ import (
 	"github.com/songtianlun/diarum/internal/backup"
 	"github.com/songtianlun/diarum/internal/config"
 	"github.com/songtianlun/diarum/internal/store"
+	"github.com/songtianlun/diarum/internal/systems3"
 )
 
 const (
@@ -30,17 +31,22 @@ type backupSettingsResponse struct {
 	// backups; SystemS3Path is where this user's backups would go there.
 	SystemS3     bool   `json:"system_s3_available"`
 	SystemS3Path string `json:"system_s3_path,omitempty"`
+	// SystemOptions are the system S3 services offered for backups, with
+	// the folder this user's backups go to on each.
+	SystemOptions []systems3.Option `json:"system_s3_options"`
 }
 
 type backupRoutes struct {
 	config    *config.ConfigService
 	service   *backup.Service
 	scheduler *backup.Scheduler
+	s3        *systems3.Service
 }
 
 // RegisterBackupRoutes registers the automatic backup endpoints.
-func RegisterBackupRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.MiddlewareFunc, service *backup.Service, scheduler *backup.Scheduler) {
-	r := &backupRoutes{config: config.NewConfigService(s), service: service, scheduler: scheduler}
+// sys may be nil: no system S3 services are then offered.
+func RegisterBackupRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.MiddlewareFunc, service *backup.Service, scheduler *backup.Scheduler, sys *systems3.Service) {
+	r := &backupRoutes{config: config.NewConfigService(s), service: service, scheduler: scheduler, s3: sys}
 	group := e.Group("/api/v1/backup", authMiddleware)
 	group.GET("/settings", r.getSettings)
 	group.PUT("/settings", r.putSettings)
@@ -57,7 +63,12 @@ func RegisterBackupRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.Midd
 
 func (r *backupRoutes) settingsResponse(userID string, settings backup.Settings) backupSettingsResponse {
 	resp := backupSettingsResponse{Settings: settings, ServerTimezone: time.Local.String()}
-	resp.SystemS3Path, resp.SystemS3 = r.service.SystemPath(userID)
+	// Name the service an older setting without an ID means.
+	resp.SystemID = r.s3.ResolveID(settings.SystemID, systems3.UseBackups)
+	resp.SystemS3Path, resp.SystemS3 = r.service.SystemPath(userID, resp.SystemID)
+	resp.SystemOptions = r.s3.Options(systems3.UseBackups, systems3.FolderUserBackups, func(prefix string) string {
+		return backup.UserPrefix(backup.S3Config{Prefix: prefix}, userID)
+	})
 	if next, ok := r.scheduler.NextRun(userID); ok {
 		resp.NextRun = next.Format(time.RFC3339)
 	}
@@ -80,6 +91,7 @@ func (r *backupRoutes) putSettings(c echo.Context) error {
 		return badRequest("Invalid request body", err)
 	}
 	body.S3 = body.S3.Normalized()
+	body.SystemID = strings.TrimSpace(body.SystemID)
 	switch body.Source {
 	case "":
 		body.Source = backup.NormalizeSource("", body.S3)
@@ -101,7 +113,7 @@ func (r *backupRoutes) putSettings(c echo.Context) error {
 
 	if body.Enabled {
 		if body.Source == backup.SourceSystem {
-			if !r.service.SystemAvailable() {
+			if body.SystemID = r.s3.ResolveID(body.SystemID, systems3.UseBackups); !r.service.SystemAvailable(body.SystemID) {
 				return badRequest(backup.ErrSystemUnavailable.Error(), nil)
 			}
 		} else if err := requireS3Fields(body.S3.Bucket, body.S3.Region, body.S3.AccessKey, body.S3.Secret); err != nil {
@@ -113,11 +125,13 @@ func (r *backupRoutes) putSettings(c echo.Context) error {
 		if err != nil {
 			return serverError("Failed to load backup settings", err)
 		}
-		changed := current.Source != body.Source || (body.Source == backup.SourceCustom && current.S3 != body.S3)
+		changed := current.Source != body.Source ||
+			(body.Source == backup.SourceSystem && r.s3.ResolveID(current.SystemID, systems3.UseBackups) != body.SystemID) ||
+			(body.Source == backup.SourceCustom && current.S3 != body.S3)
 		if !current.Enabled || changed {
 			ctx, cancel := context.WithTimeout(c.Request().Context(), backupTestTimeout)
 			defer cancel()
-			if err := r.service.Test(ctx, userID, body.Source, body.S3); err != nil {
+			if err := r.service.Test(ctx, userID, body.Source, body.SystemID, body.S3); err != nil {
 				return badRequest("S3 check failed", err)
 			}
 		}
@@ -139,7 +153,8 @@ func (r *backupRoutes) test(c echo.Context) error {
 	// The body is the S3 connection, plus the source it belongs to.
 	var body struct {
 		backup.S3Config
-		Source string `json:"source"`
+		Source   string `json:"source"`
+		SystemID string `json:"system_id"`
 	}
 	if err := c.Bind(&body); err != nil {
 		return badRequest("Invalid request body", err)
@@ -149,7 +164,7 @@ func (r *backupRoutes) test(c echo.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(c.Request().Context(), backupTestTimeout)
 	defer cancel()
-	if err := r.service.Test(ctx, userID, body.Source, body.S3Config); err != nil {
+	if err := r.service.Test(ctx, userID, body.Source, body.SystemID, body.S3Config); err != nil {
 		return c.JSON(http.StatusOK, map[string]any{"success": false, "message": err.Error()})
 	}
 	return c.JSON(http.StatusOK, map[string]any{"success": true, "message": "Connection works: write, read, list and delete succeeded"})

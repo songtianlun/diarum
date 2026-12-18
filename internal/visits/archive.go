@@ -49,7 +49,7 @@ const (
 var (
 	ErrArchiveDisabled = errors.New("the visit archive is not enabled or has no complete S3 connection")
 	// ErrSystemS3Unavailable: the archive uses the system S3 but none is set up.
-	ErrSystemS3Unavailable = errors.New("the system S3 storage is not configured; set it up under Admin → S3 storage or choose a custom S3")
+	ErrSystemS3Unavailable = errors.New("the chosen system S3 service is not available for log archives; check it under Admin → S3 storage or choose a custom S3")
 	ErrArchiveNotFound     = errors.New("no archive for this day")
 	ErrInvalidDay          = errors.New("invalid day, expected YYYY-MM-DD")
 	ErrCapacity            = errors.New("pulling these archives would exceed the record limit; unload pulled records or raise the limit first")
@@ -779,12 +779,12 @@ func (t *Tracker) Unload(day string) (int64, error) {
 // TestArchive checks that the bucket can be listed, written and cleaned up.
 // cfg and prefix are used for the custom source; the system source uses the
 // system S3 and the legacy shared source the audit archive's connection.
-func (t *Tracker) TestArchive(ctx context.Context, source string, cfg backup.S3Config, prefix string) error {
+func (t *Tracker) TestArchive(ctx context.Context, source, systemID string, cfg backup.S3Config, prefix string) error {
 	if t == nil {
 		return errClosed
 	}
 	current := t.archiver.current()
-	s := Settings{Archive: ArchiveSettings{Source: source, S3: cfg.Normalized(), Prefix: prefix}}
+	s := Settings{Archive: ArchiveSettings{Source: source, SystemID: systemID, S3: cfg.Normalized(), Prefix: prefix}}
 	switch s.Archive.Source {
 	case S3SourceSystem, S3SourceShared, S3SourceCustom:
 	default:

@@ -1067,11 +1067,11 @@ func TestImageUploadAndCheveretoRoutes(t *testing.T) {
 	s := newTestStore(t)
 	user := newTestUser(t, s)
 	e := echo.New()
-	RegisterImageUploadRoutes(e, s, authMiddlewareFor(user))
+	RegisterImageUploadRoutes(e, s, authMiddlewareFor(user), nil)
 	RegisterCheveretoRoutes(e, s, authMiddlewareFor(user))
 
 	configService := config.NewConfigService(s)
-	settings, err := loadImageUploadSettings(configService, s, user.ID)
+	settings, err := loadImageUploadSettings(configService, s, nil, user.ID)
 	if err != nil {
 		t.Fatalf("loadImageUploadSettings: %v", err)
 	}
@@ -1088,13 +1088,13 @@ func TestImageUploadAndCheveretoRoutes(t *testing.T) {
 	if got := normalizeLocalPath(s, " "); got != s.DefaultLocalMediaDir() {
 		t.Fatalf("normalizeLocalPath blank = %q", got)
 	}
-	if _, err := normalizeImageUploadSettings(imageUploadSettingsResponse{Provider: "invalid"}, s); err == nil {
+	if _, err := normalizeImageUploadSettings(imageUploadSettingsResponse{Provider: "invalid"}, s, nil); err == nil {
 		t.Fatal("normalizeImageUploadSettings should reject invalid provider")
 	}
-	if _, err := normalizeImageUploadSettings(imageUploadSettingsResponse{Provider: "s3"}, s); err == nil {
+	if _, err := normalizeImageUploadSettings(imageUploadSettingsResponse{Provider: "s3"}, s, nil); err == nil {
 		t.Fatal("normalizeImageUploadSettings should require S3 fields")
 	}
-	if _, err := normalizeImageUploadSettings(imageUploadSettingsResponse{Provider: "chevereto"}, s); err == nil {
+	if _, err := normalizeImageUploadSettings(imageUploadSettingsResponse{Provider: "chevereto"}, s, nil); err == nil {
 		t.Fatal("normalizeImageUploadSettings should require Chevereto fields")
 	}
 
@@ -1319,7 +1319,7 @@ func TestImageUploadRoutesStoreErrors(t *testing.T) {
 	s := newTestStore(t)
 	user := newTestUser(t, s)
 	e := echo.New()
-	RegisterImageUploadRoutes(e, s, authMiddlewareFor(user))
+	RegisterImageUploadRoutes(e, s, authMiddlewareFor(user), nil)
 
 	if err := s.Close(); err != nil {
 		t.Fatalf("close store: %v", err)

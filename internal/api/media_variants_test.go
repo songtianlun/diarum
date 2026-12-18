@@ -148,7 +148,7 @@ func TestImageDisplayQualityRoutes(t *testing.T) {
 	s := newTestStore(t)
 	user := newTestUser(t, s)
 	e := echo.New()
-	RegisterImageUploadRoutes(e, s, authMiddlewareFor(user))
+	RegisterImageUploadRoutes(e, s, authMiddlewareFor(user), nil)
 
 	rec := performRequest(t, e, http.MethodGet, "/api/v1/image-upload/display", nil, nil)
 	if payload := decodeJSONBody(t, rec); payload["quality"] != "md" {

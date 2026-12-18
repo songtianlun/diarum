@@ -65,8 +65,12 @@ var ConfigRegistry = map[string]ConfigMeta{
 	"image_upload.s3.force_path_style": {Type: "bool", Default: false, Encrypted: false},
 	"image_upload.s3.prefix":           {Type: "string", Default: "", Encrypted: false},
 	"image_upload.s3.public_url":       {Type: "string", Default: "", Encrypted: false},
-	"image_upload.display_quality":     {Type: "string", Default: "md", Encrypted: false},
-	"image_upload.live_mode":           {Type: "string", Default: "loop", Encrypted: false},
+	// "custom" (the fields above) or "system" (an admin-managed system S3
+	// service, image_upload.s3.system_id); empty means custom
+	"image_upload.s3.source":       {Type: "string", Default: "custom", Encrypted: false},
+	"image_upload.s3.system_id":    {Type: "string", Default: "", Encrypted: false},
+	"image_upload.display_quality": {Type: "string", Default: "md", Encrypted: false},
+	"image_upload.live_mode":       {Type: "string", Default: "loop", Encrypted: false},
 
 	// Media library housekeeping (see internal/medialib). Trashed images are
 	// removed for good after this many days; 0 keeps them until removed by hand.
@@ -85,7 +89,10 @@ var ConfigRegistry = map[string]ConfigMeta{
 	"backup.s3.prefix":           {Type: "string", Default: "diarum-backups", Encrypted: false},
 	// "system" (the admin-managed system S3) or "custom" (the fields above);
 	// empty means settings from before sources existed, see backup.NormalizeSource
-	"backup.s3.source":    {Type: "string", Default: "", Encrypted: false},
+	"backup.s3.source": {Type: "string", Default: "", Encrypted: false},
+	// The system S3 service used when the source is "system"; empty means
+	// the default one (see systems3.ResolveID)
+	"backup.s3.system_id": {Type: "string", Default: "", Encrypted: false},
 	"backup.auto_enabled": {Type: "bool", Default: false, Encrypted: false},
 	// Five-field cron expression, evaluated in backup.timezone (empty: server local time)
 	"backup.schedule": {Type: "string", Default: "0 2 * * *", Encrypted: false},

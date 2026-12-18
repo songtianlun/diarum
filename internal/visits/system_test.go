@@ -11,7 +11,7 @@ import (
 func TestArchiveToSystemS3(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, ok := f.t.SystemS3Path(); ok {
+	if _, ok := f.t.SystemS3Path(""); ok {
 		t.Fatal("system path while unconfigured")
 	}
 	next := DefaultSettings()
@@ -22,12 +22,12 @@ func TestArchiveToSystemS3(t *testing.T) {
 	if _, err := f.t.UpdateSettings(next); !errors.Is(err, ErrSystemS3Unavailable) {
 		t.Fatalf("unavailable = %v", err)
 	}
-	if err := f.t.TestArchive(ctx, S3SourceSystem, backup.S3Config{}, ""); !errors.Is(err, ErrSystemS3Unavailable) {
+	if err := f.t.TestArchive(ctx, S3SourceSystem, "", backup.S3Config{}, ""); !errors.Is(err, ErrSystemS3Unavailable) {
 		t.Fatalf("test unavailable = %v", err)
 	}
 
 	f.system = backup.S3Config{Bucket: "sys", Region: "r", AccessKey: "ak", Secret: "sk", Prefix: "diarum/visits"}
-	if path, ok := f.t.SystemS3Path(); !ok || path != "diarum/visits/" {
+	if path, ok := f.t.SystemS3Path(""); !ok || path != "diarum/visits/" {
 		t.Fatalf("path = %q %v", path, ok)
 	}
 	f.enable(t, func(s *Settings) {
@@ -36,7 +36,7 @@ func TestArchiveToSystemS3(t *testing.T) {
 		// The own prefix only applies to the custom and shared sources.
 		s.Archive.Prefix = "ignored"
 	})
-	if !f.t.UsesSystemS3() {
+	if !f.t.usesSystemS3() {
 		t.Fatal("system use not reported")
 	}
 	recordOn(t, f, "2026-09-27")
@@ -50,15 +50,15 @@ func TestArchiveToSystemS3(t *testing.T) {
 	if err != nil || len(archives) != 1 {
 		t.Fatalf("archives = %v %v", archives, err)
 	}
-	if err := f.t.TestArchive(ctx, "", backup.S3Config{}, ""); err != nil {
+	if err := f.t.TestArchive(ctx, "", "", backup.S3Config{}, ""); err != nil {
 		t.Fatal(err)
 	}
 
 	var nilTracker *Tracker
-	if nilTracker.UsesSystemS3() {
+	if nilTracker.usesSystemS3() {
 		t.Fatal("nil tracker uses system S3")
 	}
-	if _, ok := nilTracker.SystemS3Path(); ok {
+	if _, ok := nilTracker.SystemS3Path(""); ok {
 		t.Fatal("nil tracker has a system path")
 	}
 }

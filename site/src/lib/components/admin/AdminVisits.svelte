@@ -71,6 +71,7 @@
 			archive: {
 				enabled: value.archive.enabled,
 				source: value.archive.source,
+				system_id: value.archive.system_id ?? '',
 				s3: { ...value.archive.s3, secret: '' },
 				prefix: value.archive.prefix,
 				retention_days: value.archive.retention_days
@@ -161,7 +162,7 @@
 		if (!form) return;
 		testing = true;
 		try {
-			await testVisitArchive(form.archive.source, form.archive.s3, form.archive.prefix);
+			await testVisitArchive(form.archive.source, form.archive.system_id, form.archive.s3, form.archive.prefix);
 			flash(true, $t('admin.visits.testOk'));
 		} catch (e) {
 			flash(false, e instanceof Error ? e.message : $t('admin.visits.testFailed'));
@@ -249,7 +250,7 @@
 	let usage = $derived(storage && overview ? Math.min(100, (storage.records / Math.max(1, overview.max_records)) * 100) : 0);
 	let customComplete = $derived(!!form && !!(form.archive.s3.bucket && form.archive.s3.region && form.archive.s3.access_key && (form.archive.s3.secret || response?.secret_set)));
 	let canTest = $derived(
-		!!form && (form.archive.source === 'system' ? !!response?.system_s3_available : form.archive.source === 'audit' ? !!response?.shared_s3_available : customComplete)
+		!!form && (form.archive.source === 'system' ? !!response?.system_s3_options?.some((o) => o.id === form?.archive.system_id) : form.archive.source === 'audit' ? !!response?.shared_s3_available : customComplete)
 	);
 	let visibleArchives = $derived(archiveFilter ? archives.filter((a) => a.day.includes(archiveFilter)) : archives);
 	let remoteOnly = $derived(archives.filter((a) => !a.local && !a.pulled).length);
@@ -442,8 +443,8 @@
 						<S3SourceSelect
 							id="visit-archive-source"
 							bind:source={form.archive.source}
-							available={response.system_s3_available}
-							path={response.system_s3_path}
+							bind:systemId={form.archive.system_id}
+							options={response.system_s3_options ?? []}
 							missingText={$t('s3.systemMissingAdmin')}
 							legacy={{
 								value: 'audit',

@@ -39,7 +39,7 @@ const (
 )
 
 // mediaColumns is the column list scanMedia reads, in order.
-const mediaColumns = `alt, created, file, id, name, owner, updated, diary, date, storage, deleted, deleted_by, delete_reason, delete_trigger, s3_prefix, live, poster`
+const mediaColumns = `alt, created, file, id, name, owner, updated, diary, date, storage, deleted, deleted_by, delete_reason, delete_trigger, s3_prefix, live, poster, s3_target`
 
 // mediaTimelineOrder sorts images by their own date, newest first. Images not
 // used in any entry yet have no date and fall back to their upload time.
@@ -62,6 +62,7 @@ func migrateMediaSchema(db *sql.DB) error {
 		{"s3_prefix", `ALTER TABLE media ADD COLUMN s3_prefix TEXT DEFAULT '' NOT NULL`},
 		{"live", `ALTER TABLE media ADD COLUMN live TEXT DEFAULT '' NOT NULL`},
 		{"poster", `ALTER TABLE media ADD COLUMN poster TEXT DEFAULT '' NOT NULL`},
+		{"s3_target", `ALTER TABLE media ADD COLUMN s3_target TEXT DEFAULT '' NOT NULL`},
 	}
 	for _, column := range columns {
 		exists, err := columnExists(db, "media", column.name)
@@ -165,13 +166,21 @@ func (s *Store) backfillMediaStorage() error {
 }
 
 // setMediaStorage records where an upload went: the storage and, for S3,
-// the key prefix in force, so later prefix changes still find the object.
-func (s *Store) setMediaStorage(media *Media, storage, prefix string) error {
-	if _, err := s.DB.Exec(`UPDATE media SET storage = ?, s3_prefix = ? WHERE id = ?`, storage, prefix, media.ID); err != nil {
+// the key prefix in force and the connection (target) it went to, so later
+// prefix or storage changes still find the object.
+func (s *Store) setMediaStorage(media *Media, storage, prefix, target string) error {
+	if _, err := s.DB.Exec(`UPDATE media SET storage = ?, s3_prefix = ?, s3_target = ? WHERE id = ?`, storage, prefix, target, media.ID); err != nil {
 		return err
 	}
-	media.Storage, media.S3Prefix = storage, prefix
+	media.Storage, media.S3Prefix, media.S3Target = storage, prefix, target
 	return nil
+}
+
+// CountSystemS3Media counts the images (trash included) stored on the
+// system S3 service id, and how many users they belong to.
+func (s *Store) CountSystemS3Media(id string) (files, owners int, err error) {
+	err = s.DB.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT owner) FROM media WHERE storage = ? AND s3_target = ?`, MediaStorageS3, MediaTargetSystemPrefix+id).Scan(&files, &owners)
+	return files, owners, err
 }
 
 // setMediaDateIfEmpty gives an undated image the date of the entry it is

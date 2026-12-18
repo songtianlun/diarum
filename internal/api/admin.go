@@ -16,6 +16,7 @@ import (
 	"github.com/songtianlun/diarum/internal/auth"
 	"github.com/songtianlun/diarum/internal/backup"
 	"github.com/songtianlun/diarum/internal/store"
+	"github.com/songtianlun/diarum/internal/systems3"
 )
 
 const (
@@ -42,14 +43,16 @@ func RequireAdmin(next echo.HandlerFunc) echo.HandlerFunc {
 type adminRoutes struct {
 	store   *store.Store
 	audit   *audit.Logger
+	s3      *systems3.Service
 	version string
 	started time.Time
 }
 
 // RegisterAdminRoutes serves the admin console: system statistics, the user
 // list and the system audit log.
-func RegisterAdminRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.MiddlewareFunc, l *audit.Logger, version string) {
-	r := &adminRoutes{store: s, audit: l, version: version, started: time.Now()}
+// sys may be nil: no system S3 services are then offered.
+func RegisterAdminRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.MiddlewareFunc, l *audit.Logger, version string, sys *systems3.Service) {
+	r := &adminRoutes{store: s, audit: l, s3: sys, version: version, started: time.Now()}
 	group := e.Group("/api/v1/admin", authMiddleware, RequireAdmin)
 	group.GET("/overview", r.overview)
 	group.GET("/users", r.users)
@@ -167,13 +170,14 @@ func (r *adminRoutes) setRole(c echo.Context) error {
 
 type auditSettingsResponse struct {
 	audit.Settings
-	SecretSet      bool        `json:"secret_set"`
-	SystemS3       bool        `json:"system_s3_available"`
-	SystemS3Path   string      `json:"system_s3_path"`
-	State          audit.State `json:"state"`
-	ServerTimezone string      `json:"server_timezone"`
-	Enabled        bool        `json:"enabled"`
-	Limits         any         `json:"limits"`
+	SecretSet      bool              `json:"secret_set"`
+	SystemS3       bool              `json:"system_s3_available"`
+	SystemS3Path   string            `json:"system_s3_path"`
+	SystemOptions  []systems3.Option `json:"system_s3_options"`
+	State          audit.State       `json:"state"`
+	ServerTimezone string            `json:"server_timezone"`
+	Enabled        bool              `json:"enabled"`
+	Limits         any               `json:"limits"`
 }
 
 func (r *adminRoutes) settingsResponse() auditSettingsResponse {
@@ -193,7 +197,10 @@ func (r *adminRoutes) settingsResponse() auditSettingsResponse {
 			"archive_retention_def": audit.DefaultArchiveRetentionDays,
 		},
 	}
-	resp.SystemS3Path, resp.SystemS3 = r.audit.SystemS3Path()
+	// Name the service an older setting without an ID means.
+	resp.Archive.SystemID = r.s3.ResolveID(settings.Archive.SystemID, systems3.UseLogs)
+	resp.SystemS3Path, resp.SystemS3 = r.audit.SystemS3Path(resp.Archive.SystemID)
+	resp.SystemOptions = r.s3.Options(systems3.UseLogs, systems3.FolderAudit, nil)
 	// The secret never leaves the server.
 	resp.Archive.S3.Secret = ""
 	return resp
@@ -220,6 +227,7 @@ func (r *adminRoutes) putAuditSettings(c echo.Context) error {
 		"retention_days":         [2]int{previous.RetentionDays, next.RetentionDays},
 		"archive_enabled":        [2]bool{previous.Archive.Enabled, next.Archive.Enabled},
 		"archive_source":         [2]string{previous.Archive.Source, next.Archive.Source},
+		"archive_system_id":      [2]string{previous.Archive.SystemID, next.Archive.SystemID},
 		"archive_retention_days": [2]int{previous.Archive.RetentionDays, next.Archive.RetentionDays},
 		"bucket":                 next.Archive.S3.Bucket,
 		"secret_changed":         body.Archive.S3.Secret != "",
@@ -229,15 +237,16 @@ func (r *adminRoutes) putAuditSettings(c echo.Context) error {
 
 func (r *adminRoutes) testArchive(c echo.Context) error {
 	var body struct {
-		Source string          `json:"source"`
-		S3     backup.S3Config `json:"s3"`
+		Source   string          `json:"source"`
+		SystemID string          `json:"system_id"`
+		S3       backup.S3Config `json:"s3"`
 	}
 	if err := c.Bind(&body); err != nil {
 		return badRequest("Invalid request body", err)
 	}
 	ctx, cancel := context.WithTimeout(c.Request().Context(), adminS3Timeout)
 	defer cancel()
-	if err := r.audit.TestArchive(ctx, body.Source, body.S3); err != nil {
+	if err := r.audit.TestArchive(ctx, body.Source, body.SystemID, body.S3); err != nil {
 		return badRequest("Connection test failed: "+err.Error(), nil)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})
