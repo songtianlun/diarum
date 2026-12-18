@@ -335,3 +335,126 @@ func TestImagesOnSystemS3(t *testing.T) {
 		t.Fatalf("delete with images = %d %v", code, body)
 	}
 }
+
+func TestSystemS3UsageHelpers(t *testing.T) {
+	u := systemS3Usage{Visits: true, BackupUsers: 2}
+	if !u.blocks(systems3.UseLogs) || !u.blocks(systems3.UseBackups) || u.blocks(systems3.UseImages) || u.blocks("other") {
+		t.Fatalf("blocks = %+v", u)
+	}
+	if !u.inUse() || (systemS3Usage{}).inUse() || !(systemS3Usage{ImageFiles: 1}).inUse() {
+		t.Fatal("inUse")
+	}
+	values := map[string]any{"s": " x ", "b": true, "bs": "TRUE", "n": 3.0}
+	if settingString(values, "s") != "x" || settingString(values, "n") != "" || settingString(values, "missing") != "" {
+		t.Fatal("settingString")
+	}
+	if !settingBool(values, "b") || !settingBool(values, "bs") || settingBool(values, "n") || settingBool(values, "missing") {
+		t.Fatal("settingBool")
+	}
+	if got := useNames([]string{systems3.UseImages, systems3.UseLogs}); got != "images, log archives" {
+		t.Fatalf("useNames = %q", got)
+	}
+}
+
+func TestSystemImageS3Adapter(t *testing.T) {
+	store := newTestStore(t)
+	sys := systems3.New(store, func(backup.S3Config) (backup.ObjectStore, error) { return backup.NewMemoryStore(), nil })
+	resolve := SystemImageS3(sys)
+	if _, _, ok := resolve("", "u1", true); ok {
+		t.Fatal("no service offered")
+	}
+	e, err := sys.Create(systems3.Entry{Name: "img", S3: backup.S3Config{Bucket: "b", Region: "r", AccessKey: "a", Secret: "s", Prefix: "team"}, PublicURL: "https://cdn.example.com", Uses: systems3.Uses{Images: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, id, ok := resolve("", "u1", true)
+	if !ok || id != e.ID || cfg.Prefix != "team/images/u1" || cfg.PublicURL != "https://cdn.example.com" || !cfg.Enabled {
+		t.Fatalf("upload = %+v %q %v", cfg, id, ok)
+	}
+	// Switched off for images: uploads stop, stored images stay reachable.
+	e.Uses.Images = false
+	if _, err := sys.Update(e.ID, e); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := resolve(e.ID, "u1", true); ok {
+		t.Fatal("upload to a service not offered for images")
+	}
+	if cfg, _, ok := resolve(e.ID, "u1", false); !ok || cfg.Bucket != "b" {
+		t.Fatalf("read = %+v %v", cfg, ok)
+	}
+	if _, _, ok := resolve("gone", "u1", false); ok {
+		t.Fatal("unknown service resolved")
+	}
+}
+
+func TestSystemS3UsageFromUserSettings(t *testing.T) {
+	s := newTestStore(t)
+	user := newTestUser(t, s)
+	var connectErr error
+	sys := systems3.New(s, func(backup.S3Config) (backup.ObjectStore, error) { return backup.NewMemoryStore(), connectErr })
+	admin := &store.User{ID: "admin", Role: store.RoleAdmin}
+	e := echo.New()
+	RegisterAdminS3Routes(e, authMiddlewareFor(admin), sys, s, nil, nil)
+	RegisterImageUploadRoutes(e, s, authMiddlewareFor(user), sys)
+	do := jsonClient(t, e)
+	code, body := do(http.MethodPost, "/api/v1/admin/s3", `{"name":"All","s3":{"bucket":"b","region":"r","access_key":"a","secret":"s"},"uses":{"images":true,"backups":true,"logs":true}}`)
+	id, _ := body["id"].(string)
+	if code != http.StatusOK {
+		t.Fatalf("create = %d %v", code, body)
+	}
+	for key, value := range map[string]any{
+		backup.KeyEnabled: true, backup.KeySource: "system", backup.KeySystemID: id,
+		"image_upload.provider": "s3", "image_upload.s3.source": "system", "image_upload.s3.system_id": id,
+	} {
+		if err := s.SetSetting(user.ID, key, value, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, body = do(http.MethodGet, "/api/v1/admin/s3", "")
+	usage := body["services"].([]any)[0].(map[string]any)["usage"].(map[string]any)
+	if usage["backup_users"] != float64(1) || usage["image_users"] != float64(1) {
+		t.Fatalf("usage = %v", usage)
+	}
+	if code, body := do(http.MethodPut, "/api/v1/admin/s3/"+id, `{"name":"All","s3":{"bucket":"b","region":"r","access_key":"a"},"uses":{"logs":true}}`); code != http.StatusBadRequest || !strings.Contains(message(body), "images, backups") {
+		t.Fatalf("turn off = %d %v", code, body)
+	}
+	if code, _ := do(http.MethodPut, "/api/v1/admin/s3/"+id, `{bad`); code != http.StatusBadRequest {
+		t.Fatalf("bad body = %d", code)
+	}
+	if code, _ := do(http.MethodPut, "/api/v1/admin/s3/"+id, `{"name":"","s3":{"bucket":"b","region":"r","access_key":"a"},"uses":{"images":true,"backups":true}}`); code != http.StatusBadRequest {
+		t.Fatalf("nameless = %d", code)
+	}
+	if code, _ := do(http.MethodDelete, "/api/v1/admin/s3/nope", ""); code != http.StatusNotFound {
+		t.Fatalf("delete unknown = %d", code)
+	}
+	connectErr = errors.New("down")
+	if code, body := do(http.MethodPost, "/api/v1/admin/s3/"+id+"/test", ""); code != http.StatusBadRequest || !strings.Contains(message(body), "down") {
+		t.Fatalf("test saved = %d %v", code, body)
+	}
+	// The user's image settings name the service and refuse unknown sources.
+	code, body = do(http.MethodGet, "/api/v1/image-upload/settings", "")
+	if code != http.StatusOK || body["s3"].(map[string]any)["system_id"] != id {
+		t.Fatalf("image settings = %d %v", code, body)
+	}
+	if code, _ := do(http.MethodPut, "/api/v1/image-upload/settings", `{"provider":"s3","s3":{"source":"ftp"}}`); code != http.StatusBadRequest {
+		t.Fatalf("bad source = %d", code)
+	}
+}
+
+func TestBackupSettingsListSystemOptions(t *testing.T) {
+	env := newBackupTestEnv(t)
+	s := newTestStore(t)
+	sys := systems3.New(s, func(backup.S3Config) (backup.ObjectStore, error) { return backup.NewMemoryStore(), nil })
+	if _, err := sys.Create(systems3.Entry{Name: "Bk", S3: backup.S3Config{Bucket: "b", Region: "r", AccessKey: "a", Secret: "s"}, Uses: systems3.Uses{Backups: true}}); err != nil {
+		t.Fatal(err)
+	}
+	e := echo.New()
+	sched := backup.NewScheduler(env.svc)
+	env.svc.SystemS3 = sys.Func(systems3.UseBackups, systems3.FolderUserBackups)
+	RegisterBackupRoutes(e, s, authMiddlewareFor(env.user), env.svc, sched, sys)
+	code, body := jsonClient(t, e)(http.MethodGet, "/api/v1/backup/settings", "")
+	options, _ := body["system_s3_options"].([]any)
+	if code != http.StatusOK || len(options) != 1 || options[0].(map[string]any)["path"] != "diarum/user-backups/"+env.user.ID+"/" || body["system_s3_available"] != true {
+		t.Fatalf("settings = %d %v", code, body)
+	}
+}

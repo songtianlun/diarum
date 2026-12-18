@@ -303,3 +303,37 @@ type mismatch struct{ *backup.MemoryStore }
 func (m mismatch) Get(context.Context, string) (io.ReadCloser, error) {
 	return io.NopCloser(strings.NewReader("other")), nil
 }
+
+func TestPreparedAndLocate(t *testing.T) {
+	s := New(&memSettings{}, nil)
+	saved, err := s.Create(entry("x", Uses{Images: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := entry(" y ", Uses{})
+	next.S3.Secret = ""
+	got, err := s.Prepared(saved.ID, next)
+	if err != nil || got.Name != "y" || got.S3.Secret != "sk" {
+		t.Fatalf("prepared = %+v %v", got, err)
+	}
+	if _, err := s.Prepared("", next); !errors.Is(err, ErrIncomplete) {
+		t.Fatalf("new without secret = %v", err)
+	}
+	if len(s.List()) != 1 || s.List()[0].Name != "x" {
+		t.Fatal("prepared stored something")
+	}
+	if _, _, ok := s.Locate("nope", FolderImages); ok {
+		t.Fatal("unknown located")
+	}
+	if e, cfg, ok := s.Locate(saved.ID, FolderImages); !ok || e.ID != saved.ID || cfg.Prefix != "diarum/images" {
+		t.Fatalf("locate = %+v %v", cfg, ok)
+	}
+	if _, err := s.Create(Entry{Name: strings.Repeat("n", 61), S3: conn()}); err == nil {
+		t.Fatal("long name accepted")
+	}
+	// Without a store, changes stay in memory.
+	mem := New(nil, nil)
+	if _, err := mem.Create(entry("m", Uses{})); err != nil || len(mem.List()) != 1 {
+		t.Fatalf("memory = %v %v", err, mem.List())
+	}
+}
