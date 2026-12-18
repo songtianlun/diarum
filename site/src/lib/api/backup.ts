@@ -1,5 +1,6 @@
 import { pb } from './client';
 import type { ExportStats, ImportStats } from './exportImport';
+import type { SystemS3Option } from './admin';
 
 export interface BackupS3Config {
 	bucket: string;
@@ -15,6 +16,8 @@ export interface BackupSettings {
 	enabled: boolean;
 	/** 'system': the administrator's shared S3; 'custom': the s3 fields. */
 	source: 'system' | 'custom';
+	/** The system S3 service used by the system source. */
+	system_id: string;
 	s3: BackupS3Config;
 	auto_enabled: boolean;
 	schedule: string;
@@ -29,6 +32,8 @@ export interface BackupSettingsResponse extends BackupSettings {
 	system_s3_available: boolean;
 	/** Where this user's backups go on the system S3. */
 	system_s3_path?: string;
+	/** System S3 services offered for backups, with this user's folder on each. */
+	system_s3_options: SystemS3Option[];
 }
 
 export type BackupStatus = 'success' | 'failed' | 'missing';
@@ -98,6 +103,7 @@ export const MAX_BACKUP_KEEP = 100;
 export const defaultBackupSettings: BackupSettings = {
 	enabled: false,
 	source: 'system',
+	system_id: '',
 	s3: { bucket: '', region: '', endpoint: '', access_key: '', secret: '', force_path_style: false, prefix: 'diarum-backups' },
 	auto_enabled: false,
 	schedule: '0 2 * * *',
@@ -128,8 +134,8 @@ export async function saveBackupSettings(settings: BackupSettings): Promise<Back
 	return result.settings;
 }
 
-export function testBackupDestination(source: BackupSettings['source'], s3: BackupS3Config): Promise<{ success: boolean; message: string }> {
-	return request('/test', { method: 'POST', body: JSON.stringify({ ...s3, source }) });
+export function testBackupDestination(source: BackupSettings['source'], systemId: string, s3: BackupS3Config): Promise<{ success: boolean; message: string }> {
+	return request('/test', { method: 'POST', body: JSON.stringify({ ...s3, source, system_id: systemId }) });
 }
 
 export function previewSchedule(schedule: string, timezone: string): Promise<SchedulePreview> {

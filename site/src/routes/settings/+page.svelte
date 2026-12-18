@@ -49,6 +49,7 @@
 	import { exportDiaries, importDiaries, type ExportStats, type ImportStats, type ExportOptions } from '$lib/api/exportImport';
 	import { defaultImageUploadSettings, getImageUploadSettings, saveImageUploadSettings, testCheveretoConnection, type ImageUploadProvider, type ImageUploadSettings } from '$lib/api/imageUpload';
 	import { loadImageUploadSettings } from '$lib/stores/imageUpload';
+	import S3SourceSelect from '$lib/components/storage/S3SourceSelect.svelte';
 	import { loadDisplayQuality, saveDisplayQuality, refreshImageDisplay, loadLiveDefaultMode, saveLiveDefaultMode, type DisplayQuality } from '$lib/utils/imageDisplay';
 	import { LIVE_MODES, type LiveMode } from '$lib/utils/livePhoto';
 	import {
@@ -1018,7 +1019,12 @@
 		imageUploadError = '';
 		imageUploadSuccess = '';
 
-		if (imageUploadSettingsLocal.provider === 's3') {
+		if (imageUploadSettingsLocal.provider === 's3' && imageUploadSettingsLocal.s3.source === 'system') {
+			if (!(imageUploadSettingsLocal.system_s3_options ?? []).some((o) => o.id === imageUploadSettingsLocal.s3.system_id)) {
+				imageUploadError = $t('s3.systemMissingImages');
+				return;
+			}
+		} else if (imageUploadSettingsLocal.provider === 's3') {
 			if (!imageUploadSettingsLocal.s3.bucket || !imageUploadSettingsLocal.s3.region || !imageUploadSettingsLocal.s3.access_key || !imageUploadSettingsLocal.s3.secret) {
 				imageUploadError = $t('mediaLib.upload.s3Required');
 				return;
@@ -2532,85 +2538,100 @@ curl "{getBaseUrl()}/api/v1/diaries?token={tokenStatus.token}&date={new Date().t
 						</div>
 					{:else if imageUploadSettingsLocal.provider === 's3'}
 						<div class="py-4 border-b border-border/50 space-y-4">
-							<div class="grid gap-4 md:grid-cols-2">
-								<div>
-									<label for="s3-bucket" class="block font-medium text-foreground mb-2">{$t('mediaLib.upload.bucket')}</label>
-									<input id="s3-bucket" type="text" bind:value={imageUploadSettingsLocal.s3.bucket} class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
-								</div>
-								<div>
-									<label for="s3-region" class="block font-medium text-foreground mb-2">{$t('mediaLib.upload.region')}</label>
-									<input id="s3-region" type="text" bind:value={imageUploadSettingsLocal.s3.region} class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
-								</div>
-								<div>
-									<label for="s3-endpoint" class="block font-medium text-foreground mb-2">{$t('mediaLib.upload.endpoint')}</label>
-									<input id="s3-endpoint" type="text" bind:value={imageUploadSettingsLocal.s3.endpoint} placeholder="https://s3.amazonaws.com" class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
-								</div>
-								<!-- Same height as the inputs, so it lines up with Endpoint beside it. -->
-								<div class="flex items-end">
-									<label class="flex h-9 items-center gap-2 text-sm text-foreground cursor-pointer select-none">
-										<input type="checkbox" bind:checked={imageUploadSettingsLocal.s3.force_path_style} class="h-4 w-4 shrink-0 rounded border-border accent-[hsl(var(--primary))] cursor-pointer" />
-										{$t('mediaLib.upload.pathStyle')}
-									</label>
-								</div>
-							</div>
-							<div class="grid gap-4 md:grid-cols-2">
-								<div>
-									<label for="s3-access-key" class="block font-medium text-foreground mb-2">{$t('mediaLib.upload.accessKey')}</label>
-									<input id="s3-access-key" type="text" bind:value={imageUploadSettingsLocal.s3.access_key} class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
-								</div>
-								<div>
-									<label for="s3-secret" class="block font-medium text-foreground mb-2">{$t('mediaLib.upload.secret')}</label>
-									<input id="s3-secret" type="password" bind:value={imageUploadSettingsLocal.s3.secret} class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
-								</div>
-							</div>
-							<div>
-								<label for="s3-prefix" class="block font-medium text-foreground mb-2">{$t('mediaLib.s3Prefix.label')}</label>
-								<input
-									id="s3-prefix"
-									type="text"
-									bind:value={imageUploadSettingsLocal.s3.prefix}
-									placeholder={$t('mediaLib.s3Prefix.placeholder')}
-									autocapitalize="off"
-									autocomplete="off"
-									spellcheck="false"
-									aria-invalid={s3PrefixError ? 'true' : undefined}
-									class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 {s3PrefixError ? 'ring-2 ring-rose-500/60 focus:ring-rose-500' : 'focus:ring-primary'}"
-								/>
-								{#if s3PrefixError}
-									<p class="text-xs text-rose-600 dark:text-rose-400 mt-1">{s3PrefixError}</p>
-								{:else}
-									<p class="text-xs text-muted-foreground mt-1">
-										{$t('mediaLib.s3Prefix.hint')}
-										<span class="block mt-0.5 font-mono break-all">{$t('mediaLib.s3Prefix.preview', { path: `${s3PrefixNormalized ? s3PrefixNormalized + '/' : ''}media/<id>/<file>` })}</span>
-									</p>
-								{/if}
-							</div>
-							<div>
-								<label for="s3-public-url" class="block font-medium text-foreground mb-2">{$t('mediaLib.s3PublicUrl.label')}</label>
-								<input
-									id="s3-public-url"
-									type="url"
-									inputmode="url"
-									bind:value={imageUploadSettingsLocal.s3.public_url}
-									placeholder={$t('mediaLib.s3PublicUrl.placeholder')}
-									autocapitalize="off"
-									autocomplete="off"
-									spellcheck="false"
-									aria-invalid={s3PublicUrlError ? 'true' : undefined}
-									class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 {s3PublicUrlError ? 'ring-2 ring-rose-500/60 focus:ring-rose-500' : 'focus:ring-primary'}"
-								/>
-								{#if s3PublicUrlError}
-									<p class="text-xs text-rose-600 dark:text-rose-400 mt-1">{s3PublicUrlError}</p>
-								{:else}
-									<p class="text-xs text-muted-foreground mt-1">
-										{$t('mediaLib.s3PublicUrl.hint')}
-										{#if s3PublicUrl.value}
-											<span class="block mt-0.5 font-mono break-all">{$t('mediaLib.s3PublicUrl.preview', { url: `${s3PublicUrl.value}/${s3PrefixNormalized ? s3PrefixNormalized + '/' : ''}media/<id>/<file>` })}</span>
+							<S3SourceSelect
+								id="image-s3-source"
+								bind:source={imageUploadSettingsLocal.s3.source}
+								bind:systemId={imageUploadSettingsLocal.s3.system_id}
+								options={imageUploadSettingsLocal.system_s3_options ?? []}
+								missingText={$t('s3.systemMissingImages')}
+							>
+								<div class="space-y-4">
+									<div class="grid gap-4 md:grid-cols-2">
+										<div>
+											<label for="s3-bucket" class="block font-medium text-foreground mb-2">{$t('mediaLib.upload.bucket')}</label>
+											<input id="s3-bucket" type="text" bind:value={imageUploadSettingsLocal.s3.bucket} class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
+										</div>
+										<div>
+											<label for="s3-region" class="block font-medium text-foreground mb-2">{$t('mediaLib.upload.region')}</label>
+											<input id="s3-region" type="text" bind:value={imageUploadSettingsLocal.s3.region} class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
+										</div>
+										<div>
+											<label for="s3-endpoint" class="block font-medium text-foreground mb-2">{$t('mediaLib.upload.endpoint')}</label>
+											<input id="s3-endpoint" type="text" bind:value={imageUploadSettingsLocal.s3.endpoint} placeholder="https://s3.amazonaws.com" class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
+										</div>
+										<!-- Same height as the inputs, so it lines up with Endpoint beside it. -->
+										<div class="flex items-end">
+											<label class="flex h-9 items-center gap-2 text-sm text-foreground cursor-pointer select-none">
+												<input type="checkbox" bind:checked={imageUploadSettingsLocal.s3.force_path_style} class="h-4 w-4 shrink-0 rounded border-border accent-[hsl(var(--primary))] cursor-pointer" />
+												{$t('mediaLib.upload.pathStyle')}
+											</label>
+										</div>
+									</div>
+									<div class="grid gap-4 md:grid-cols-2">
+										<div>
+											<label for="s3-access-key" class="block font-medium text-foreground mb-2">{$t('mediaLib.upload.accessKey')}</label>
+											<input id="s3-access-key" type="text" bind:value={imageUploadSettingsLocal.s3.access_key} class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
+										</div>
+										<div>
+											<label for="s3-secret" class="block font-medium text-foreground mb-2">{$t('mediaLib.upload.secret')}</label>
+											<input id="s3-secret" type="password" bind:value={imageUploadSettingsLocal.s3.secret} class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary" />
+										</div>
+									</div>
+									<div>
+										<label for="s3-prefix" class="block font-medium text-foreground mb-2">{$t('mediaLib.s3Prefix.label')}</label>
+										<input
+											id="s3-prefix"
+											type="text"
+											bind:value={imageUploadSettingsLocal.s3.prefix}
+											placeholder={$t('mediaLib.s3Prefix.placeholder')}
+											autocapitalize="off"
+											autocomplete="off"
+											spellcheck="false"
+											aria-invalid={s3PrefixError ? 'true' : undefined}
+											class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 {s3PrefixError ? 'ring-2 ring-rose-500/60 focus:ring-rose-500' : 'focus:ring-primary'}"
+										/>
+										{#if s3PrefixError}
+											<p class="text-xs text-rose-600 dark:text-rose-400 mt-1">{s3PrefixError}</p>
+										{:else}
+											<p class="text-xs text-muted-foreground mt-1">
+												{$t('mediaLib.s3Prefix.hint')}
+												<span class="block mt-0.5 font-mono break-all">{$t('mediaLib.s3Prefix.preview', { path: `${s3PrefixNormalized ? s3PrefixNormalized + '/' : ''}media/<id>/<file>` })}</span>
+											</p>
 										{/if}
-									</p>
-								{/if}
-							</div>
-							<p class="text-xs text-muted-foreground">{$t('mediaLib.upload.s3Legacy')}</p>
+									</div>
+									<div>
+										<label for="s3-public-url" class="block font-medium text-foreground mb-2">{$t('mediaLib.s3PublicUrl.label')}</label>
+										<input
+											id="s3-public-url"
+											type="url"
+											inputmode="url"
+											bind:value={imageUploadSettingsLocal.s3.public_url}
+											placeholder={$t('mediaLib.s3PublicUrl.placeholder')}
+											autocapitalize="off"
+											autocomplete="off"
+											spellcheck="false"
+											aria-invalid={s3PublicUrlError ? 'true' : undefined}
+											class="w-full px-3 py-2 bg-muted rounded-lg text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 {s3PublicUrlError ? 'ring-2 ring-rose-500/60 focus:ring-rose-500' : 'focus:ring-primary'}"
+										/>
+										{#if s3PublicUrlError}
+											<p class="text-xs text-rose-600 dark:text-rose-400 mt-1">{s3PublicUrlError}</p>
+										{:else}
+											<p class="text-xs text-muted-foreground mt-1">
+												{$t('mediaLib.s3PublicUrl.hint')}
+												{#if s3PublicUrl.value}
+													<span class="block mt-0.5 font-mono break-all">{$t('mediaLib.s3PublicUrl.preview', { url: `${s3PublicUrl.value}/${s3PrefixNormalized ? s3PrefixNormalized + '/' : ''}media/<id>/<file>` })}</span>
+												{/if}
+											</p>
+										{/if}
+									</div>
+								</div>
+							</S3SourceSelect>
+							{#if imageUploadSettingsLocal.s3.source === 'system' && originalImageUploadSettings.s3.source !== 'system' && originalImageUploadSettings.s3.bucket}
+								<p class="text-xs text-muted-foreground p-2.5 rounded-lg bg-muted/50">{$t('s3.imagesKeepCustom')}</p>
+							{/if}
+							{#if imageUploadSettingsLocal.s3.source !== 'system'}
+								<p class="text-xs text-muted-foreground">{$t('mediaLib.upload.s3Legacy')}</p>
+							{/if}
 						</div>
 					{:else}
 						<div class="py-4 border-b border-border/50 space-y-4">

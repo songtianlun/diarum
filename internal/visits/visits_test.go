@@ -76,7 +76,7 @@ func newFixture(t *testing.T) *fixture {
 		Location: time.UTC,
 		Now:      f.clock.Now,
 		SharedS3: func() backup.S3Config { return f.shared },
-		SystemS3: func() (backup.S3Config, bool) { return f.system, f.system.Bucket != "" },
+		SystemS3: func(string) (backup.S3Config, bool) { return f.system, f.system.Bucket != "" },
 		NewObjectStore: func(cfg backup.S3Config) (backup.ObjectStore, error) {
 			if cfg.Bucket == "fail" {
 				return nil, errors.New("connect failed")
@@ -149,7 +149,7 @@ func TestNilTrackerIsSafe(t *testing.T) {
 	if _, err := tr.Unload(""); err == nil {
 		t.Fatal("expected error")
 	}
-	if err := tr.TestArchive(nil, "", backup.S3Config{}, ""); err == nil {
+	if err := tr.TestArchive(nil, "", "", backup.S3Config{}, ""); err == nil {
 		t.Fatal("expected error")
 	}
 	if _, err := tr.Summarize(Filter{}, 1, 0); err == nil {

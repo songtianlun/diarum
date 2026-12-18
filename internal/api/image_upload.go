@@ -9,8 +9,10 @@ import (
 
 	"github.com/songtianlun/diarum/internal/audit"
 	"github.com/songtianlun/diarum/internal/auth"
+	"github.com/songtianlun/diarum/internal/backup"
 	"github.com/songtianlun/diarum/internal/config"
 	"github.com/songtianlun/diarum/internal/store"
+	"github.com/songtianlun/diarum/internal/systems3"
 )
 
 type imageUploadLocalSettings struct {
@@ -18,6 +20,12 @@ type imageUploadLocalSettings struct {
 }
 
 type imageUploadS3Settings struct {
+	// Source is "custom" (the connection below) or "system" (the
+	// admin-managed system S3 service SystemID). The custom connection is
+	// kept while a system service is chosen: images uploaded before still
+	// live there.
+	Source         string `json:"source"`
+	SystemID       string `json:"system_id"`
 	Bucket         string `json:"bucket"`
 	Region         string `json:"region"`
 	Endpoint       string `json:"endpoint"`
@@ -42,15 +50,52 @@ type imageUploadSettingsResponse struct {
 	Local     imageUploadLocalSettings     `json:"local"`
 	S3        imageUploadS3Settings        `json:"s3"`
 	Chevereto imageUploadCheveretoSettings `json:"chevereto"`
+	// SystemOptions are the system S3 services offered for images, with
+	// the folder this user's images go to on each. Response only.
+	SystemOptions []systems3.Option `json:"system_s3_options"`
 }
 
-func RegisterImageUploadRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.MiddlewareFunc) {
+// SystemImageS3 adapts the system S3 services to store.Store.SystemImageS3:
+// a user's images go to <global prefix>/images/<user id>/ on a service.
+// Uploads need a service offered for images; images already stored on a
+// service stay reachable after that use is switched off.
+func SystemImageS3(sys *systems3.Service) func(id, owner string, upload bool) (*store.LegacyS3Config, string, bool) {
+	return func(id, owner string, upload bool) (*store.LegacyS3Config, string, bool) {
+		id = sys.ResolveID(id, systems3.UseImages)
+		if upload {
+			if _, ok := sys.For(id, systems3.UseImages, systems3.FolderImages); !ok {
+				return nil, "", false
+			}
+		}
+		e, _, ok := sys.Locate(id, systems3.FolderImages)
+		if !ok {
+			return nil, "", false
+		}
+		return &store.LegacyS3Config{
+			Enabled:        true,
+			Bucket:         e.S3.Bucket,
+			Region:         e.S3.Region,
+			Endpoint:       e.S3.Endpoint,
+			AccessKey:      e.S3.AccessKey,
+			Secret:         e.S3.Secret,
+			ForcePathStyle: e.S3.ForcePathStyle,
+			Prefix:         systemImagePrefix(e.Prefix(systems3.FolderImages), owner),
+			PublicURL:      e.PublicURL,
+		}, e.ID, true
+	}
+}
+
+func systemImagePrefix(prefix, owner string) string {
+	return backup.JoinPrefix(prefix, owner)
+}
+
+func RegisterImageUploadRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.MiddlewareFunc, sys *systems3.Service) {
 	configService := config.NewConfigService(s)
 	group := e.Group("/api/v1/image-upload", authMiddleware)
 
 	group.GET("/settings", func(c echo.Context) error {
 		userID := auth.CurrentUser(c).ID
-		settings, err := loadImageUploadSettings(configService, s, userID)
+		settings, err := loadImageUploadSettings(configService, s, sys, userID)
 		if err != nil {
 			return serverError("Failed to load image upload settings", err)
 		}
@@ -64,7 +109,7 @@ func RegisterImageUploadRoutes(e *echo.Echo, s *store.Store, authMiddleware echo
 			return badRequest("Invalid request body", err)
 		}
 
-		settings, err := normalizeImageUploadSettings(body, s)
+		settings, err := normalizeImageUploadSettings(body, s, sys)
 		if err != nil {
 			var httpErr *echo.HTTPError
 			if errors.As(err, &httpErr) {
@@ -76,6 +121,8 @@ func RegisterImageUploadRoutes(e *echo.Echo, s *store.Store, authMiddleware echo
 		payload := map[string]any{
 			"image_upload.provider":            settings.Provider,
 			"image_upload.local.path":          settings.Local.Path,
+			"image_upload.s3.source":           settings.S3.Source,
+			"image_upload.s3.system_id":        settings.S3.SystemID,
 			"image_upload.s3.bucket":           settings.S3.Bucket,
 			"image_upload.s3.region":           settings.S3.Region,
 			"image_upload.s3.endpoint":         settings.S3.Endpoint,
@@ -92,9 +139,9 @@ func RegisterImageUploadRoutes(e *echo.Echo, s *store.Store, authMiddleware echo
 		if err := configService.SetBatch(userID, payload); err != nil {
 			return badRequest("Failed to save image upload settings", err)
 		}
-		recordAudit(c, audit.ActionSettingsUpdate, "image_upload", map[string]any{"keys": settingKeys(payload), "provider": settings.Provider})
+		recordAudit(c, audit.ActionSettingsUpdate, "image_upload", map[string]any{"keys": settingKeys(payload), "provider": settings.Provider, "s3_source": settings.S3.Source, "s3_system_id": settings.S3.SystemID})
 
-		updated, err := loadImageUploadSettings(configService, s, userID)
+		updated, err := loadImageUploadSettings(configService, s, sys, userID)
 		if err != nil {
 			return serverError("Failed to reload image upload settings", err)
 		}
@@ -190,7 +237,7 @@ func normalizeDisplayQuality(quality string) string {
 	}
 }
 
-func loadImageUploadSettings(configService *config.ConfigService, s *store.Store, userID string) (*imageUploadSettingsResponse, error) {
+func loadImageUploadSettings(configService *config.ConfigService, s *store.Store, sys *systems3.Service, userID string) (*imageUploadSettingsResponse, error) {
 	provider, err := configService.GetString(userID, "image_upload.provider")
 	if err != nil {
 		return nil, err
@@ -236,6 +283,20 @@ func loadImageUploadSettings(configService *config.ConfigService, s *store.Store
 	if err != nil {
 		return nil, err
 	}
+	source, err := configService.GetString(userID, "image_upload.s3.source")
+	if err != nil {
+		return nil, err
+	}
+	systemID, err := configService.GetString(userID, "image_upload.s3.system_id")
+	if err != nil {
+		return nil, err
+	}
+	source = normalizeImageS3Source(source)
+	if source == store.ImageS3SourceSystem {
+		systemID = sys.ResolveID(systemID, systems3.UseImages)
+	} else {
+		systemID = strings.TrimSpace(systemID)
+	}
 	domain, err := configService.GetString(userID, "chevereto.domain")
 	if err != nil {
 		return nil, err
@@ -255,6 +316,8 @@ func loadImageUploadSettings(configService *config.ConfigService, s *store.Store
 			Path: normalizeLocalPath(s, localPath),
 		},
 		S3: imageUploadS3Settings{
+			Source:         source,
+			SystemID:       systemID,
 			Bucket:         bucket,
 			Region:         region,
 			Endpoint:       endpoint,
@@ -269,10 +332,23 @@ func loadImageUploadSettings(configService *config.ConfigService, s *store.Store
 			APIKey:  apiKey,
 			AlbumID: albumID,
 		},
+		SystemOptions: sys.Options(systems3.UseImages, systems3.FolderImages, func(prefix string) string {
+			return systemImagePrefix(prefix, userID) + "/"
+		}),
 	}, nil
 }
 
-func normalizeImageUploadSettings(settings imageUploadSettingsResponse, s *store.Store) (*imageUploadSettingsResponse, error) {
+// normalizeImageS3Source maps a stored image S3 source to custom or
+// system; settings saved before sources existed are custom.
+func normalizeImageS3Source(source string) string {
+	if strings.TrimSpace(source) == store.ImageS3SourceSystem {
+		return store.ImageS3SourceSystem
+	}
+	return store.ImageS3SourceCustom
+}
+
+func normalizeImageUploadSettings(settings imageUploadSettingsResponse, s *store.Store, sys *systems3.Service) (*imageUploadSettingsResponse, error) {
+	settings.SystemOptions = nil
 	settings.Provider = normalizeImageUploadProvider(settings.Provider)
 	if settings.Provider == "" {
 		return nil, echo.NewHTTPError(http.StatusBadRequest, "Provider must be one of local, s3, chevereto")
@@ -298,8 +374,21 @@ func normalizeImageUploadSettings(settings imageUploadSettingsResponse, s *store
 	settings.Chevereto.APIKey = strings.TrimSpace(settings.Chevereto.APIKey)
 	settings.Chevereto.AlbumID = strings.TrimSpace(settings.Chevereto.AlbumID)
 
+	switch strings.TrimSpace(settings.S3.Source) {
+	case "", store.ImageS3SourceCustom:
+		settings.S3.Source = store.ImageS3SourceCustom
+	case store.ImageS3SourceSystem:
+		settings.S3.SystemID = sys.ResolveID(settings.S3.SystemID, systems3.UseImages)
+	default:
+		return nil, echo.NewHTTPError(http.StatusBadRequest, "S3 source must be custom or system")
+	}
+	settings.S3.SystemID = strings.TrimSpace(settings.S3.SystemID)
 	if settings.Provider == "s3" {
-		if err := requireS3Fields(settings.S3.Bucket, settings.S3.Region, settings.S3.AccessKey, settings.S3.Secret); err != nil {
+		if settings.S3.Source == store.ImageS3SourceSystem {
+			if _, ok := sys.For(settings.S3.SystemID, systems3.UseImages, systems3.FolderImages); !ok {
+				return nil, echo.NewHTTPError(http.StatusBadRequest, "The chosen system S3 storage is not available for images")
+			}
+		} else if err := requireS3Fields(settings.S3.Bucket, settings.S3.Region, settings.S3.AccessKey, settings.S3.Secret); err != nil {
 			return nil, err
 		}
 	}

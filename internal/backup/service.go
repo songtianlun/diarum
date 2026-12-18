@@ -252,36 +252,38 @@ func (s *Service) finishJob(userID string, err error, fn func(*Job)) {
 	}
 }
 
-// SystemAvailable reports whether users can back up to the system S3.
-func (s *Service) SystemAvailable() bool {
-	_, ok := s.systemS3()
+// SystemAvailable reports whether users can back up to the system S3
+// service id ("" for the default one).
+func (s *Service) SystemAvailable(id string) bool {
+	_, ok := s.systemS3(id)
 	return ok
 }
 
-func (s *Service) systemS3() (S3Config, bool) {
+func (s *Service) systemS3(id string) (S3Config, bool) {
 	if s.SystemS3 == nil {
 		return S3Config{}, false
 	}
-	cfg, ok := s.SystemS3()
+	cfg, ok := s.SystemS3(id)
 	cfg = cfg.Normalized()
 	return cfg, ok && cfg.Complete()
 }
 
-// SystemPath returns the folder a user's backups go to on the system S3,
-// e.g. "diarum/user-backups/<user id>/"; ok is false when it is not offered.
-func (s *Service) SystemPath(userID string) (string, bool) {
-	cfg, ok := s.systemS3()
+// SystemPath returns the folder a user's backups go to on the system S3
+// service id, e.g. "diarum/user-backups/<user id>/"; ok is false when it is
+// not offered.
+func (s *Service) SystemPath(userID, id string) (string, bool) {
+	cfg, ok := s.systemS3(id)
 	if !ok {
 		return "", false
 	}
 	return UserPrefix(cfg, userID), true
 }
 
-// Resolve returns the connection a destination uses: the system S3 (with
-// its user backup folder as prefix) or the custom one.
-func (s *Service) Resolve(source string, custom S3Config) (S3Config, error) {
+// Resolve returns the connection a destination uses: the system S3 service
+// systemID (with its user backup folder as prefix) or the custom one.
+func (s *Service) Resolve(source, systemID string, custom S3Config) (S3Config, error) {
 	if source == SourceSystem {
-		cfg, ok := s.systemS3()
+		cfg, ok := s.systemS3(systemID)
 		if !ok {
 			return S3Config{}, ErrSystemUnavailable
 		}
@@ -304,7 +306,7 @@ func (s *Service) destination(userID string) (Settings, ObjectStore, error) {
 	if !settings.Enabled {
 		return settings, nil, ErrDisabled
 	}
-	if settings.S3, err = s.Resolve(settings.Source, settings.S3); err != nil {
+	if settings.S3, err = s.Resolve(settings.Source, settings.SystemID, settings.S3); err != nil {
 		return settings, nil, err
 	}
 	dest, err := s.OpenStore(settings.S3)
@@ -794,8 +796,8 @@ func (s *Service) restore(userID, key string, dest ObjectStore) (*archive.Import
 
 // Test checks that the destination accepts writes, reads, listings and
 // deletes, which is everything backups, restores and cleanup rely on.
-func (s *Service) Test(ctx context.Context, userID, source string, cfg S3Config) error {
-	cfg, err := s.Resolve(source, cfg)
+func (s *Service) Test(ctx context.Context, userID, source, systemID string, cfg S3Config) error {
+	cfg, err := s.Resolve(source, systemID, cfg)
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -345,4 +346,41 @@ func (s *Store) dailySeries(query, since string, now time.Time) ([]DailyCount, e
 		series = append(series, DailyCount{Date: date, Count: byDay[date]})
 	}
 	return series, nil
+}
+
+// UserSettingsByKey returns, for every user that has any of keys set, the
+// decoded values of those keys (user ID -> key -> value).
+func (s *Store) UserSettingsByKey(keys ...string) (map[string]map[string]any, error) {
+	out := map[string]map[string]any{}
+	if len(keys) == 0 {
+		return out, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?, ", len(keys)), ", ")
+	args := make([]any, len(keys))
+	for i, key := range keys {
+		args[i] = key
+	}
+	rows, err := s.DB.Query(`SELECT user, key, value FROM user_settings WHERE key IN (`+placeholders+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var user, key string
+		var raw sql.NullString
+		if err := rows.Scan(&user, &key, &raw); err != nil {
+			return nil, err
+		}
+		var value any
+		if raw.Valid && raw.String != "" && raw.String != "null" {
+			if err := json.Unmarshal([]byte(raw.String), &value); err != nil {
+				value = raw.String
+			}
+		}
+		if out[user] == nil {
+			out[user] = map[string]any{}
+		}
+		out[user][key] = value
+	}
+	return out, rows.Err()
 }

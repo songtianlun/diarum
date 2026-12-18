@@ -358,7 +358,7 @@ func TestArchiveFactoryErrors(t *testing.T) {
 	if _, err := l.Pull(ctx, "2026-09-01"); !errors.Is(err, boom) {
 		t.Fatalf("pull = %v", err)
 	}
-	if err := l.TestArchive(ctx, ArchiveSourceCustom, s3Config()); !errors.Is(err, boom) {
+	if err := l.TestArchive(ctx, ArchiveSourceCustom, "", s3Config()); !errors.Is(err, boom) {
 		t.Fatalf("test = %v", err)
 	}
 }
@@ -366,10 +366,10 @@ func TestArchiveFactoryErrors(t *testing.T) {
 func TestTestArchive(t *testing.T) {
 	l, _, _, bucket, _ := archiveLogger(t)
 	ctx := context.Background()
-	if err := l.TestArchive(ctx, ArchiveSourceCustom, backup.S3Config{Bucket: "b"}); err == nil {
+	if err := l.TestArchive(ctx, ArchiveSourceCustom, "", backup.S3Config{Bucket: "b"}); err == nil {
 		t.Fatal("incomplete config accepted")
 	}
-	if err := l.TestArchive(ctx, ArchiveSourceCustom, s3Config()); err != nil {
+	if err := l.TestArchive(ctx, ArchiveSourceCustom, "", s3Config()); err != nil {
 		t.Fatal(err)
 	}
 	if len(bucket.Keys()) != 0 {
@@ -377,14 +377,14 @@ func TestTestArchive(t *testing.T) {
 	}
 	noPrefix := s3Config()
 	noPrefix.Prefix = " / "
-	if err := l.TestArchive(ctx, ArchiveSourceCustom, noPrefix); err != nil {
+	if err := l.TestArchive(ctx, ArchiveSourceCustom, "", noPrefix); err != nil {
 		t.Fatal(err)
 	}
 	// The stored secret is used when the form leaves it blank.
 	enableArchive(t, l)
 	cfg := s3Config()
 	cfg.Secret = ""
-	if err := l.TestArchive(ctx, ArchiveSourceCustom, cfg); err != nil {
+	if err := l.TestArchive(ctx, ArchiveSourceCustom, "", cfg); err != nil {
 		t.Fatal(err)
 	}
 	for name, fail := range map[string]func(){
@@ -394,7 +394,7 @@ func TestTestArchive(t *testing.T) {
 	} {
 		bucket.FailList, bucket.FailPut, bucket.FailDelete = nil, nil, nil
 		fail()
-		if err := l.TestArchive(ctx, ArchiveSourceCustom, s3Config()); err == nil || !strings.Contains(err.Error(), name) {
+		if err := l.TestArchive(ctx, ArchiveSourceCustom, "", s3Config()); err == nil || !strings.Contains(err.Error(), name) {
 			t.Fatalf("%s failure = %v", name, err)
 		}
 	}

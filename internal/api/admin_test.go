@@ -52,7 +52,7 @@ func newAdminTestEnv(t *testing.T) *adminTestEnv {
 	e.Use(middleware.Recover())
 	RegisterAuthRoutes(e, s, authService)
 	RegisterPublicRoutes(e, s)
-	RegisterAdminRoutes(e, s, authService.Middleware, l, "test")
+	RegisterAdminRoutes(e, s, authService.Middleware, l, "test", nil)
 	e.GET("/api/v1/panic", func(echo.Context) error { panic("boom") })
 	e.GET("/api/v1/plain-error", func(echo.Context) error { return errors.New("plain") })
 	e.POST("/api/v1/hooks/:token", func(c echo.Context) error {
@@ -496,7 +496,7 @@ func TestAdminRoutesWithoutAuditLogger(t *testing.T) {
 	s := newTestStore(t)
 	admin := newTestUser(t, s)
 	e := echo.New()
-	RegisterAdminRoutes(e, s, authMiddlewareFor(admin), nil, "test")
+	RegisterAdminRoutes(e, s, authMiddlewareFor(admin), nil, "test", nil)
 	for _, req := range [][3]string{
 		{http.MethodPut, "/api/v1/admin/audit/settings", `{"retention_days":3,"archive":{"retention_days":30}}`},
 		{http.MethodPost, "/api/v1/admin/audit/cleanup", ""},

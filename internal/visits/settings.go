@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/songtianlun/diarum/internal/backup"
 	"github.com/songtianlun/diarum/internal/logger"
@@ -81,8 +82,11 @@ type ArchiveSettings struct {
 	// Source is S3SourceSystem (the admin-managed system S3, writing to
 	// <global prefix>/visits/), S3SourceCustom (S3 below) or the legacy
 	// S3SourceShared (the audit archive's connection).
-	Source string          `json:"source"`
-	S3     backup.S3Config `json:"s3"`
+	Source string `json:"source"`
+	// SystemID is the system S3 service used by the system source; empty
+	// means the default one.
+	SystemID string          `json:"system_id"`
+	S3       backup.S3Config `json:"s3"`
 	// Prefix is the folder archives are written under for the custom and
 	// shared sources; the system source uses its own folder.
 	Prefix string `json:"prefix"`
@@ -137,6 +141,7 @@ func (s Settings) Validate() (Settings, error) {
 	default:
 		return s, errors.New("archive source must be system, audit or custom")
 	}
+	s.Archive.SystemID = strings.TrimSpace(s.Archive.SystemID)
 	s.Archive.S3 = s.Archive.S3.Normalized()
 	s.Archive.S3.Prefix = ""
 	s.Archive.Prefix = backup.NormalizePrefix(s.Archive.Prefix)
@@ -263,7 +268,7 @@ func (a *archiver) archiveS3(s Settings) (cfg backup.S3Config, ok bool) {
 		if a.system == nil {
 			return backup.S3Config{}, false
 		}
-		cfg, ok = a.system()
+		cfg, ok = a.system(s.Archive.SystemID)
 		cfg = cfg.Normalized()
 		if cfg.Prefix == "" {
 			cfg.Prefix = DefaultArchivePrefix
@@ -289,23 +294,23 @@ func (a *archiver) archiveReady(s Settings) bool {
 	return ok
 }
 
-// UsesSystemS3 reports whether the archive is switched on and uses the
-// system S3.
-func (t *Tracker) UsesSystemS3() bool {
-	if t == nil {
-		return false
-	}
-	s := t.archiver.current()
-	return s.Archive.Enabled && s.Archive.Source == S3SourceSystem
-}
-
-// SystemS3Path returns the folder the archive writes to on the system S3,
-// e.g. "diarum/visits/"; ok is false while the system S3 is not configured.
-func (t *Tracker) SystemS3Path() (path string, ok bool) {
+// SystemS3InUse returns the system S3 service ID the archive is switched on
+// with ("" for the default one); ok is false when it does not use one.
+func (t *Tracker) SystemS3InUse() (id string, ok bool) {
 	if t == nil {
 		return "", false
 	}
-	target, ok := t.archiver.archiveS3(Settings{Archive: ArchiveSettings{Source: S3SourceSystem}})
+	s := t.archiver.current()
+	return s.Archive.SystemID, s.Archive.Enabled && s.Archive.Source == S3SourceSystem
+}
+
+// SystemS3Path returns the folder the archive writes to on the system S3
+// service id, e.g. "diarum/visits/"; ok is false while it is not offered.
+func (t *Tracker) SystemS3Path(id string) (path string, ok bool) {
+	if t == nil {
+		return "", false
+	}
+	target, ok := t.archiver.archiveS3(Settings{Archive: ArchiveSettings{Source: S3SourceSystem, SystemID: id}})
 	return archivePrefix(target), ok
 }
 

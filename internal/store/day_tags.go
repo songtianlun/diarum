@@ -25,7 +25,7 @@ var ErrDayTagExists = errors.New("a tag with this name already exists")
 func (s *Store) ListDayTags(owner string) ([]*DayTag, error) {
 	rows, err := s.DB.Query(`SELECT id, owner, name, color, created, updated,
 		(SELECT COUNT(*) FROM day_tag_links l WHERE l.tag = day_tags.id)
-		FROM day_tags WHERE owner = ? ORDER BY created, id`, owner)
+		FROM day_tags WHERE owner = ? ORDER BY created, rowid`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func (s *Store) fillDayTags(owner string, days ...*Day) error {
 		return nil
 	}
 	rows, err := s.DB.Query(`SELECT l.day, l.tag FROM day_tag_links l JOIN day_tags t ON t.id = l.tag
-		WHERE t.owner = ? ORDER BY t.created, t.id`, owner)
+		WHERE t.owner = ? ORDER BY t.created, t.rowid`, owner)
 	if err != nil {
 		return err
 	}

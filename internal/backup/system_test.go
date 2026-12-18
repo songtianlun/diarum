@@ -9,7 +9,7 @@ import (
 )
 
 func systemS3(ok *bool) SystemS3Func {
-	return func() (S3Config, bool) {
+	return func(string) (S3Config, bool) {
 		return S3Config{Bucket: "sys", Region: "r", AccessKey: "ak", Secret: "sk", Prefix: "diarum/user-backups"}, *ok
 	}
 }
@@ -21,10 +21,10 @@ func TestBackupToSystemS3(t *testing.T) {
 	f.svc.OpenStore = func(cfg S3Config) (ObjectStore, error) { opened = cfg; return f.mem, nil }
 	f.configure(Settings{Enabled: true, Source: SourceSystem, S3: S3Config{Prefix: "own"}})
 
-	if f.svc.SystemAvailable() {
+	if f.svc.SystemAvailable("") {
 		t.Fatal("system S3 offered")
 	}
-	if _, ok := f.svc.SystemPath(f.user.ID); ok {
+	if _, ok := f.svc.SystemPath(f.user.ID, ""); ok {
 		t.Fatal("system path without system S3")
 	}
 	if _, err := f.svc.StartBackup(f.user.ID, TriggerManual); !errors.Is(err, ErrSystemUnavailable) {
@@ -37,7 +37,7 @@ func TestBackupToSystemS3(t *testing.T) {
 
 	available = true
 	want := "diarum/user-backups/" + f.user.ID + "/"
-	if path, ok := f.svc.SystemPath(f.user.ID); !ok || path != want {
+	if path, ok := f.svc.SystemPath(f.user.ID, ""); !ok || path != want {
 		t.Fatalf("path = %q %v", path, ok)
 	}
 	job := f.backup()
@@ -77,11 +77,11 @@ func TestBackupToSystemS3(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	if err := f.svc.Test(ctx, f.user.ID, SourceSystem, S3Config{}); err != nil {
+	if err := f.svc.Test(ctx, f.user.ID, SourceSystem, "", S3Config{}); err != nil {
 		t.Fatal(err)
 	}
 	available = false
-	if err := f.svc.Test(ctx, f.user.ID, SourceSystem, testS3()); !errors.Is(err, ErrSystemUnavailable) {
+	if err := f.svc.Test(ctx, f.user.ID, SourceSystem, "", testS3()); !errors.Is(err, ErrSystemUnavailable) {
 		t.Fatalf("test unavailable = %v", err)
 	}
 }

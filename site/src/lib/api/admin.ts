@@ -197,13 +197,17 @@ export interface AuditSettings {
 	archive: {
 		enabled: boolean;
 		source: S3Source;
+		/** The system S3 service used by the system source. */
+		system_id: string;
 		s3: S3Config;
 		retention_days: number;
 	};
 	secret_set: boolean;
-	/** Whether the system S3 storage is configured, and where this archive writes there. */
+	/** Whether the chosen system S3 service is available, and where this archive writes there. */
 	system_s3_available: boolean;
 	system_s3_path: string;
+	/** System S3 services offered for log archives. */
+	system_s3_options: SystemS3Option[];
 	state: ArchiveState;
 	server_timezone: string;
 	enabled: boolean;
@@ -320,38 +324,78 @@ export function saveAuditSettings(settings: Pick<AuditSettings, 'retention_days'
 	});
 }
 
-export function testAuditArchive(source: S3Source, s3: S3Config): Promise<{ ok: boolean }> {
-	return request('/api/v1/admin/audit/settings/test', { method: 'POST', body: JSON.stringify({ source, s3 }) });
+export function testAuditArchive(source: S3Source, systemId: string, s3: S3Config): Promise<{ ok: boolean }> {
+	return request('/api/v1/admin/audit/settings/test', { method: 'POST', body: JSON.stringify({ source, system_id: systemId, s3 }) });
 }
 
-/** Where an S3 connection comes from: the admin-managed system S3, or entered by hand. */
+/** Where an S3 connection comes from: an admin-managed system S3 service, or entered by hand. */
 export type S3Source = 'system' | 'custom';
 
-/** The system S3 storage (Admin → S3 storage). s3.prefix is the global prefix. */
-export interface SystemS3Settings {
-	s3: S3Config;
-	allow_user_backups: boolean;
+/** A system S3 service as offered where storage is chosen; path is where that use writes on it. */
+export interface SystemS3Option {
+	id: string;
+	name: string;
+	path: string;
 }
 
-export interface SystemS3Response extends SystemS3Settings {
+/** What a system S3 service is offered for. */
+export interface SystemS3Uses {
+	images: boolean;
+	backups: boolean;
+	logs: boolean;
+}
+
+/** A system S3 service as sent to the server. s3.prefix is its global prefix. */
+export interface SystemS3Input {
+	name: string;
+	s3: S3Config;
+	public_url: string;
+	uses: SystemS3Uses;
+}
+
+export interface SystemS3Usage {
+	audit: boolean;
+	visits: boolean;
+	backup_users: number;
+	image_users: number;
+	image_files: number;
+	image_owners: number;
+}
+
+export interface SystemS3Service extends SystemS3Input {
+	id: string;
+	created: string;
+	updated: string;
 	secret_set: boolean;
 	configured: boolean;
 	/** Folder each use writes to, e.g. { audit: 'diarum/audit/' }. */
-	paths: { audit: string; visits: string; user_backups: string };
-	/** System features currently writing to it. */
-	used_by: ('audit' | 'visits')[];
+	paths: { audit: string; visits: string; user_backups: string; images: string };
+	usage: SystemS3Usage;
 }
 
-export function getSystemS3(): Promise<SystemS3Response> {
-	return request<SystemS3Response>('/api/v1/admin/s3');
+export function listSystemS3(): Promise<{ services: SystemS3Service[]; max_services: number }> {
+	return request('/api/v1/admin/s3');
 }
 
-export function saveSystemS3(settings: SystemS3Settings): Promise<SystemS3Response> {
-	return request<SystemS3Response>('/api/v1/admin/s3', { method: 'PUT', body: JSON.stringify(settings) });
+export function createSystemS3(input: SystemS3Input): Promise<SystemS3Service> {
+	return request<SystemS3Service>('/api/v1/admin/s3', { method: 'POST', body: JSON.stringify(input) });
 }
 
-export function testSystemS3(settings: SystemS3Settings): Promise<{ ok: boolean }> {
-	return request('/api/v1/admin/s3/test', { method: 'POST', body: JSON.stringify(settings) });
+export function updateSystemS3(id: string, input: SystemS3Input): Promise<SystemS3Service> {
+	return request<SystemS3Service>(`/api/v1/admin/s3/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) });
+}
+
+export function deleteSystemS3(id: string): Promise<{ ok: boolean }> {
+	return request(`/api/v1/admin/s3/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** Tests a connection being entered; with id, a blank secret means that service's stored one. */
+export function testSystemS3(input: SystemS3Input, id = ''): Promise<{ ok: boolean }> {
+	return request('/api/v1/admin/s3/test', { method: 'POST', body: JSON.stringify({ ...input, id }) });
+}
+
+export function testSavedSystemS3(id: string): Promise<{ ok: boolean }> {
+	return request(`/api/v1/admin/s3/${encodeURIComponent(id)}/test`, { method: 'POST' });
 }
 
 export function listAuditFiles(): Promise<{ files: AuditFile[]; state: ArchiveState }> {

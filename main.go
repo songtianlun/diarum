@@ -155,12 +155,14 @@ func run(args []string, stdout io.Writer) error {
 
 	// The audit trail is best effort: if its directory cannot be created the
 	// app still runs, just without recording.
-	// The system S3 an admin configures once; the audit archive, the visit
-	// archive and user backups can each choose it.
+	// The system S3 services an admin manages (Admin → S3 storage); user
+	// images, user backups and the log archives can each choose one offered
+	// for that use.
 	systemS3 := systems3.New(appStore, nil)
+	appStore.SystemImageS3 = api.SystemImageS3(systemS3)
 
 	audit.RemoveLegacy(appStore.DataDir)
-	auditLog, err := audit.New(appStore.DataDir, audit.Options{Settings: appStore, SystemS3: systemS3.Func(systems3.FolderAudit)})
+	auditLog, err := audit.New(appStore.DataDir, audit.Options{Settings: appStore, SystemS3: systemS3.Func(systems3.UseLogs, systems3.FolderAudit)})
 	if err != nil {
 		logger.Error("[AUDIT] !!! audit logging disabled: %v", err)
 	} else {
@@ -171,7 +173,7 @@ func run(args []string, stdout io.Writer) error {
 
 	// Diary visit tracking keeps its own database; like the audit trail it
 	// is best effort and the app runs without it.
-	visitOpts := visits.Options{Settings: appStore, SystemS3: systemS3.Func(systems3.FolderVisits)}
+	visitOpts := visits.Options{Settings: appStore, SystemS3: systemS3.Func(systems3.UseLogs, systems3.FolderVisits)}
 	if auditLog != nil {
 		visitOpts.SharedS3 = func() backup.S3Config {
 			cfg, _ := auditLog.ArchiveTarget()
@@ -231,25 +233,25 @@ func run(args []string, stdout io.Writer) error {
 	appStore.MediaEvent = mediaLibrary.OnStoreEvent
 	api.RegisterMediaLibraryRoutes(e, appStore, authMiddleware, mediaLibrary)
 	mediaLibrary.Start(context.Background())
-	api.RegisterImageUploadRoutes(e, appStore, authMiddleware)
+	api.RegisterImageUploadRoutes(e, appStore, authMiddleware, systemS3)
 	api.RegisterSettingsRoutes(e, appStore, authMiddleware)
 	api.RegisterMemosRoutes(e, appStore, authMiddleware, onDiaryChanged)
 	api.RegisterAIRoutes(e, appStore, authMiddleware, embeddingService)
 	api.RegisterExportImportRoutes(e, appStore, authMiddleware, embeddingService)
 	backupService := backup.NewService(appStore, Version)
 	backupService.OnRestored = onDiaryChanged
-	backupService.SystemS3 = systemS3.UserBackups
+	backupService.SystemS3 = systemS3.Func(systems3.UseBackups, systems3.FolderUserBackups)
 	backupScheduler := backup.NewScheduler(backupService)
 	backupScheduler.Start(context.Background())
-	api.RegisterBackupRoutes(e, appStore, authMiddleware, backupService, backupScheduler)
+	api.RegisterBackupRoutes(e, appStore, authMiddleware, backupService, backupScheduler, systemS3)
 	api.RegisterCheveretoRoutes(e, appStore, authMiddleware)
 	api.RegisterImageProxyRoutes(e, appStore, authMiddleware)
 	api.RegisterPublicRoutes(e, appStore)
 	api.RegisterMCPRoutes(e, appStore, Version)
-	api.RegisterAdminRoutes(e, appStore, authMiddleware, auditLog, Version)
+	api.RegisterAdminRoutes(e, appStore, authMiddleware, auditLog, Version, systemS3)
 	api.RegisterVisitRoutes(e, appStore, authMiddleware, visitTracker)
-	api.RegisterAdminVisitRoutes(e, appStore, authMiddleware, visitTracker)
-	api.RegisterAdminS3Routes(e, authMiddleware, systemS3, auditLog, visitTracker)
+	api.RegisterAdminVisitRoutes(e, appStore, authMiddleware, visitTracker, systemS3)
+	api.RegisterAdminS3Routes(e, authMiddleware, systemS3, appStore, auditLog, visitTracker)
 	api.RegisterVersionRoutes(e, Version, Name)
 	if logger.GetLevel() <= logger.LevelDebug {
 		api.RegisterOpenAPIRoutes(e, Version, Name)

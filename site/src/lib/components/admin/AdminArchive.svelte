@@ -35,6 +35,7 @@
 	let archiveEnabled = $state(false);
 	let archiveRetention = $state(30);
 	let source = $state<S3Source>('system');
+	let systemId = $state('');
 	let s3 = $state<S3Config>({ bucket: '', region: '', endpoint: '', access_key: '', secret: '', force_path_style: false, prefix: 'diarum-audit' });
 	let saved = $state('');
 
@@ -57,7 +58,7 @@
 	});
 
 	function snapshot() {
-		return JSON.stringify({ retention, archiveEnabled, archiveRetention, source, s3 });
+		return JSON.stringify({ retention, archiveEnabled, archiveRetention, source, systemId, s3 });
 	}
 
 	function applySettings(next: AuditSettings) {
@@ -66,6 +67,7 @@
 		archiveEnabled = next.archive.enabled;
 		archiveRetention = next.archive.retention_days;
 		source = next.archive.source;
+		systemId = next.archive.system_id ?? '';
 		s3 = { ...next.archive.s3, secret: '' };
 		saved = snapshot();
 	}
@@ -118,7 +120,7 @@
 			applySettings(
 				await saveAuditSettings({
 					retention_days: Number(retention),
-					archive: { enabled: archiveEnabled, retention_days: Number(archiveRetention), source, s3 }
+					archive: { enabled: archiveEnabled, retention_days: Number(archiveRetention), source, system_id: systemId, s3 }
 				})
 			);
 			flash(true, $t('admin.archive.saved'));
@@ -132,7 +134,7 @@
 	async function test() {
 		testing = true;
 		try {
-			await testAuditArchive(source, s3);
+			await testAuditArchive(source, systemId, s3);
 			flash(true, $t('admin.archive.testOk'));
 		} catch (e) {
 			flash(false, e instanceof Error ? e.message : $t('admin.archive.testFailed'));
@@ -207,7 +209,7 @@
 
 	let dirty = $derived(settings !== null && snapshot() !== saved);
 	let s3Complete = $derived(!!(s3.bucket && s3.region && s3.access_key && (s3.secret || settings?.secret_set)));
-	let canTest = $derived(source === 'system' ? !!settings?.system_s3_available : s3Complete);
+	let canTest = $derived(source === 'system' ? !!settings?.system_s3_options?.some((o) => o.id === systemId) : s3Complete);
 	let localFiles = $derived(files.filter((f) => !f.pulled));
 	let pulledFiles = $derived(files.filter((f) => f.pulled));
 	let localBytes = $derived(localFiles.reduce((sum, f) => sum + f.size, 0));
@@ -289,7 +291,7 @@
 				</label>
 
 				<div class="mt-4 {archiveEnabled ? '' : 'opacity-60'}">
-					<S3SourceSelect id="audit-archive-source" bind:source available={settings.system_s3_available} path={settings.system_s3_path} missingText={$t('s3.systemMissingAdmin')}>
+					<S3SourceSelect id="audit-archive-source" bind:source bind:systemId options={settings.system_s3_options ?? []} missingText={$t('s3.systemMissingAdmin')}>
 						<S3Fields bind:s3 secretSet={settings.secret_set} prefixPlaceholder="diarum-audit" prefixHint={$t('admin.archive.layoutHint', { path: `${s3.prefix || 'diarum-audit'}/YYYY-MM-DD.log.gz` })} />
 					</S3SourceSelect>
 				</div>

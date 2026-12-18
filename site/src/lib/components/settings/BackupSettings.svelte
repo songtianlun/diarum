@@ -26,6 +26,7 @@
 		type BackupSettings
 	} from '$lib/api/backup';
 	import { getImageUploadSettings } from '$lib/api/imageUpload';
+	import type { SystemS3Option } from '$lib/api/admin';
 	import S3SourceSelect from '$lib/components/storage/S3SourceSelect.svelte';
 	import { getIntlLocale, t } from '$lib/i18n';
 
@@ -56,8 +57,7 @@
 	let serverZone = '';
 	let nextRun = '';
 	// Whether the administrator offers the system S3, and this user's folder there.
-	let systemAvailable = false;
-	let systemPath = '';
+	let systemOptions: SystemS3Option[] = [];
 
 	let saving = false;
 	let saveError = '';
@@ -95,9 +95,8 @@
 	onMount(async () => {
 		try {
 			const loaded = await getBackupSettings();
-			const { next_run, server_timezone, system_s3_available, system_s3_path, ...rest } = loaded;
-			systemAvailable = system_s3_available;
-			systemPath = system_s3_path ?? '';
+			const { next_run, server_timezone, system_s3_available: _available, system_s3_path: _path, system_s3_options, ...rest } = loaded;
+			systemOptions = system_s3_options ?? [];
 			settings = structuredClone(rest);
 			original = structuredClone(rest);
 			serverZone = server_timezone;
@@ -206,7 +205,8 @@
 			copyNote = $t('backup.noImageUploadS3');
 			return;
 		}
-		settings.s3 = { ...image.s3, prefix: settings.s3.prefix };
+		const { bucket, region, endpoint, access_key, secret, force_path_style } = image.s3;
+		settings.s3 = { bucket, region, endpoint, access_key, secret, force_path_style, prefix: settings.s3.prefix };
 		copyNote = $t('backup.copied');
 	}
 
@@ -214,7 +214,7 @@
 		testing = true;
 		testResult = null;
 		try {
-			testResult = await testBackupDestination(settings.source, settings.s3);
+			testResult = await testBackupDestination(settings.source, settings.system_id, settings.s3);
 		} catch (e) {
 			testResult = { success: false, message: e instanceof Error ? e.message : String(e) };
 		}
@@ -229,9 +229,8 @@
 			const keep = Math.round(Number(settings.keep));
 			settings.keep = Math.min(MAX_BACKUP_KEEP, Math.max(MIN_BACKUP_KEEP, Number.isFinite(keep) ? keep : MIN_BACKUP_KEEP));
 			const saved = await saveBackupSettings(settings);
-			const { next_run, server_timezone, system_s3_available, system_s3_path, ...rest } = saved;
-			systemAvailable = system_s3_available;
-			systemPath = system_s3_path ?? '';
+			const { next_run, server_timezone, system_s3_available: _available, system_s3_path: _path, system_s3_options, ...rest } = saved;
+			systemOptions = system_s3_options ?? [];
 			settings = structuredClone(rest);
 			original = structuredClone(rest);
 			serverZone = server_timezone;
@@ -358,7 +357,7 @@
 			<!-- Destination -->
 			<div class="mt-5 rounded-xl border border-border/50 p-4 space-y-4">
 				<div class="font-medium text-foreground text-sm">{$t('backup.destination')}</div>
-				<S3SourceSelect id="backup-source" bind:source={settings.source} available={systemAvailable} path={systemPath} missingText={$t('s3.systemMissingUser')}>
+				<S3SourceSelect id="backup-source" bind:source={settings.source} bind:systemId={settings.system_id} options={systemOptions} missingText={$t('s3.systemMissingUser')}>
 					<div class="space-y-4">
 						<div class="flex items-center justify-between gap-3 flex-wrap">
 							<div class="text-xs text-muted-foreground">{copyNote}</div>
@@ -404,7 +403,7 @@
 					<button
 						type="button"
 						on:click={handleTest}
-						disabled={testing || (settings.source === 'system' ? !systemAvailable : !settings.s3.bucket || !settings.s3.region || !settings.s3.access_key || !settings.s3.secret)}
+						disabled={testing || (settings.source === 'system' ? !systemOptions.some((o) => o.id === settings.system_id) : !settings.s3.bucket || !settings.s3.region || !settings.s3.access_key || !settings.s3.secret)}
 						class="px-4 py-2 text-sm bg-background hover:bg-background/80 rounded-lg transition-colors disabled:opacity-50 shrink-0"
 					>
 						{testing ? $t('backup.testing') : $t('backup.test')}

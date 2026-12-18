@@ -31,7 +31,7 @@ func newBackupTestEnv(t *testing.T) *backupTestEnv {
 	t.Cleanup(svc.Wait)
 	sched := backup.NewScheduler(svc)
 	e := echo.New()
-	RegisterBackupRoutes(e, s, authMiddlewareFor(user), svc, sched)
+	RegisterBackupRoutes(e, s, authMiddlewareFor(user), svc, sched, nil)
 	return &backupTestEnv{e: e, s: s, user: user, svc: svc, sched: sched, mem: mem}
 }
 

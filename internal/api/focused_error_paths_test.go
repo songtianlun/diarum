@@ -220,7 +220,7 @@ func TestFocusedImageUploadBranches(t *testing.T) {
 	s := newTestStore(t)
 	user := newTestUser(t, s)
 	e := echo.New()
-	RegisterImageUploadRoutes(e, s, authMiddlewareFor(user))
+	RegisterImageUploadRoutes(e, s, authMiddlewareFor(user), nil)
 	cfg := config.NewConfigService(s)
 
 	rec := performRequest(t, e, http.MethodGet, "/api/v1/image-upload/settings", nil, nil)
@@ -557,7 +557,7 @@ func TestFocusedClosedStoreRouteErrors(t *testing.T) {
 	RegisterDiaryRoutes(e, s, authMiddleware, nil)
 	RegisterMediaRoutes(e, s, authMiddleware)
 	RegisterSettingsRoutes(e, s, authMiddleware)
-	RegisterImageUploadRoutes(e, s, authMiddleware)
+	RegisterImageUploadRoutes(e, s, authMiddleware, nil)
 	RegisterCheveretoRoutes(e, s, authMiddleware)
 	RegisterAIRoutes(e, s, authMiddleware, nil)
 	RegisterExportImportRoutes(e, s, authMiddleware, nil)

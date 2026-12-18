@@ -1,5 +1,5 @@
 import { pb } from './client';
-import { ApiError, type S3Config } from './admin';
+import { ApiError, type S3Config, type SystemS3Option } from './admin';
 
 // ----- Types -----
 
@@ -153,6 +153,8 @@ export interface VisitSettings {
 		enabled: boolean;
 		/** 'audit' (reuse the audit archive's connection) predates the system S3. */
 		source: 'system' | 'audit' | 'custom';
+		/** The system S3 service used by the system source. */
+		system_id: string;
 		s3: S3Config;
 		prefix: string;
 		retention_days: number;
@@ -165,6 +167,8 @@ export interface VisitSettingsResponse extends VisitSettings {
 	shared_s3_bucket: string;
 	system_s3_available: boolean;
 	system_s3_path: string;
+	/** System S3 services offered for log archives. */
+	system_s3_options: SystemS3Option[];
 	state: VisitArchiveState;
 	server_timezone: string;
 	limits: Record<string, number>;
@@ -279,8 +283,8 @@ export function saveVisitSettings(settings: VisitSettings): Promise<VisitSetting
 	return request('/api/v1/admin/visits/settings', { method: 'PUT', body: JSON.stringify(settings) });
 }
 
-export function testVisitArchive(source: string, s3: S3Config, prefix: string): Promise<{ ok: boolean }> {
-	return request('/api/v1/admin/visits/settings/test', { method: 'POST', body: JSON.stringify({ source, s3, prefix }) });
+export function testVisitArchive(source: string, systemId: string, s3: S3Config, prefix: string): Promise<{ ok: boolean }> {
+	return request('/api/v1/admin/visits/settings/test', { method: 'POST', body: JSON.stringify({ source, system_id: systemId, s3, prefix }) });
 }
 
 export function getVisitOverview(): Promise<VisitOverview> {

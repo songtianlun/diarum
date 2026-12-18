@@ -120,8 +120,14 @@ func (s *Store) saveMediaCompanion(media, companion *Media, reader io.Reader) er
 	if original := s.MediaFilePath(media); fileExists(original) {
 		return s.SaveUploadedFile(filepath.Join(filepath.Dir(original), companion.File), reader)
 	}
+	// Beside an original already on S3, on the connection it went to.
+	if media.Storage == MediaStorageS3 {
+		if cfg := s.mediaS3Config(media); cfg != nil {
+			return s.saveMediaToS3(cfg, companion, reader)
+		}
+	}
 	if s.imageUploadProvider(media.Owner) == "s3" {
-		if cfg := s.userS3Config(media.Owner); cfg != nil {
+		if cfg, _, err := s.imageUploadS3(media.Owner); err == nil {
 			return s.saveMediaToS3(cfg, companion, reader)
 		}
 	}

@@ -62,7 +62,18 @@ type Store struct {
 	// publicKeys remembers which object key holds each S3 file (media ID +
 	// "/" + file name -> publicKeyEntry) for MediaPublicURL.
 	publicKeys sync.Map
+	// SystemImageS3, when set, resolves an admin-managed system S3 service
+	// for a user's images: the connection with Prefix set to that user's
+	// image folder. upload asks for a service a new image may go to (it must
+	// be offered for images); otherwise any configured service is returned,
+	// so images already stored there stay reachable.
+	// The ID returned is the service meant (an empty id names the default).
+	SystemImageS3 func(id, owner string, upload bool) (cfg *LegacyS3Config, resolvedID string, ok bool)
 }
+
+// MediaTargetSystemPrefix marks media stored on a system S3 service:
+// Media.S3Target is this prefix followed by the service ID.
+const MediaTargetSystemPrefix = "system:"
 
 type LegacyS3Config struct {
 	Enabled        bool   `json:"enabled"`
@@ -133,6 +144,10 @@ type Media struct {
 	// S3Prefix is the bucket folder the file was uploaded under ("" for the
 	// bucket root); only meaningful when Storage is s3.
 	S3Prefix string `json:"-"`
+	// S3Target is the S3 connection the file was uploaded to: "" for the
+	// owner's own (custom) S3, or MediaTargetSystemPrefix + a system S3
+	// service ID. Only meaningful when Storage is s3.
+	S3Target string `json:"-"`
 	// Live is the file name of the clip that makes the image a live photo
 	// (photo.live.mp4, stored beside it); empty for a plain still.
 	Live string `json:"live,omitempty"`
@@ -1349,7 +1364,7 @@ func scanMedia(row interface{ Scan(dest ...any) error }) (*Media, error) {
 	var diaryRaw string
 	media := &Media{}
 	err := row.Scan(&media.Alt, &media.Created, &media.File, &media.ID, &media.Name, &media.Owner, &media.Updated, &diaryRaw,
-		&media.Date, &media.Storage, &media.Deleted, &media.DeletedBy, &media.DeleteReason, &media.DeleteTrigger, &media.S3Prefix, &media.Live, &media.Poster)
+		&media.Date, &media.Storage, &media.Deleted, &media.DeletedBy, &media.DeleteReason, &media.DeleteTrigger, &media.S3Prefix, &media.Live, &media.Poster, &media.S3Target)
 	if err != nil {
 		return nil, err
 	}
@@ -1471,6 +1486,62 @@ func (s *Store) imageUploadProvider(userID string) string {
 		}
 		return "local"
 	}
+}
+
+// Image S3 sources a user can choose (image_upload.s3.source).
+const (
+	ImageS3SourceCustom = "custom"
+	ImageS3SourceSystem = "system"
+)
+
+// imageS3Source returns the user's image S3 source and, for the system
+// source, the chosen service ID.
+func (s *Store) imageS3Source(userID string) (source, systemID string) {
+	if strings.TrimSpace(s.userStringSetting(userID, "image_upload.s3.source")) == ImageS3SourceSystem {
+		return ImageS3SourceSystem, strings.TrimSpace(s.userStringSetting(userID, "image_upload.s3.system_id"))
+	}
+	return ImageS3SourceCustom, ""
+}
+
+// imageUploadS3 returns where a new image of userID goes on S3 and the
+// target to record on it.
+func (s *Store) imageUploadS3(userID string) (*LegacyS3Config, string, error) {
+	source, systemID := s.imageS3Source(userID)
+	if source == ImageS3SourceSystem {
+		if s.SystemImageS3 == nil {
+			return nil, "", fmt.Errorf("the system S3 storage is not available for images")
+		}
+		cfg, id, ok := s.SystemImageS3(systemID, userID, true)
+		if !ok || cfg == nil {
+			return nil, "", fmt.Errorf("the chosen system S3 storage is not available for images; pick another one in the image upload settings")
+		}
+		return cfg, MediaTargetSystemPrefix + id, nil
+	}
+	cfg := s.userS3Config(userID)
+	if cfg == nil {
+		return nil, "", fmt.Errorf("s3 settings are incomplete")
+	}
+	return cfg, "", nil
+}
+
+// mediaS3Config returns the S3 connection media lives on: the system
+// service it was uploaded to, else its owner's own S3. nil when there is
+// none.
+func (s *Store) mediaS3Config(media *Media) *LegacyS3Config {
+	if media == nil || strings.TrimSpace(media.Owner) == "" {
+		return nil
+	}
+	if id, ok := strings.CutPrefix(media.S3Target, MediaTargetSystemPrefix); ok {
+		if s.SystemImageS3 == nil {
+			return nil
+		}
+		cfg, _, ok := s.SystemImageS3(id, media.Owner, false)
+		if !ok {
+			return nil
+		}
+		return cfg
+	}
+	return s.userS3Config(media.Owner)
 }
 
 func (s *Store) userS3Config(userID string) *LegacyS3Config {
@@ -1789,15 +1860,15 @@ func (s *Store) SaveUploadedMedia(media *Media, reader io.Reader) error {
 		return fmt.Errorf("media is required")
 	}
 	if s.imageUploadProvider(media.Owner) == "s3" {
-		cfg := s.userS3Config(media.Owner)
-		if cfg == nil {
-			return fmt.Errorf("s3 settings are incomplete")
+		cfg, target, err := s.imageUploadS3(media.Owner)
+		if err != nil {
+			return err
 		}
-		media.Storage, media.S3Prefix = MediaStorageS3, cfg.Prefix
+		media.Storage, media.S3Prefix, media.S3Target = MediaStorageS3, cfg.Prefix, target
 		if err := s.saveMediaToS3(cfg, media, reader); err != nil {
 			return err
 		}
-		return s.setMediaStorage(media, MediaStorageS3, cfg.Prefix)
+		return s.setMediaStorage(media, MediaStorageS3, cfg.Prefix, target)
 	}
 	// Chevereto hosts images only: videos of its users are kept by Diarum.
 	if s.imageUploadProvider(media.Owner) == "chevereto" && !media.IsVideo() {
@@ -1806,7 +1877,7 @@ func (s *Store) SaveUploadedMedia(media *Media, reader io.Reader) error {
 	if err := s.SaveUploadedFile(filepath.Join(s.userLocalMediaDir(media.Owner), media.ID, media.File), reader); err != nil {
 		return err
 	}
-	return s.setMediaStorage(media, MediaStorageLocal, "")
+	return s.setMediaStorage(media, MediaStorageLocal, "", "")
 }
 
 // NewS3Client builds a client for an S3-compatible endpoint. It returns nil
@@ -1884,7 +1955,7 @@ func (s *Store) OpenMediaFile(media *Media) (io.ReadCloser, error) {
 		}
 	}
 	if media != nil && media.Owner != "" {
-		if cfg := s.userS3Config(media.Owner); cfg != nil {
+		if cfg := s.mediaS3Config(media); cfg != nil {
 			client, err := NewS3Client(cfg)
 			if err != nil {
 				return nil, err
@@ -1933,7 +2004,7 @@ func (s *Store) deleteMediaObject(media *Media) error {
 		}
 	}
 	if media != nil && media.Owner != "" {
-		if cfg := s.userS3Config(media.Owner); cfg != nil {
+		if cfg := s.mediaS3Config(media); cfg != nil {
 			client, err := NewS3Client(cfg)
 			if err != nil {
 				return err

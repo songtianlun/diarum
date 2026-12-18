@@ -1,4 +1,5 @@
 import { pb } from './client';
+import type { SystemS3Option } from './admin';
 
 export type ImageUploadProvider = 'local' | 's3' | 'chevereto';
 
@@ -8,6 +9,9 @@ export interface ImageUploadSettings {
         path: string;
     };
     s3: {
+        /** 'custom': the fields below; 'system': the admin-managed service system_id. */
+        source: 'custom' | 'system';
+        system_id: string;
         bucket: string;
         region: string;
         endpoint: string;
@@ -24,6 +28,8 @@ export interface ImageUploadSettings {
         api_key: string;
         album_id: string;
     };
+    /** System S3 services offered for images, with this user's folder on each (response only). */
+    system_s3_options?: SystemS3Option[];
 }
 
 export const defaultImageUploadSettings: ImageUploadSettings = {
@@ -32,6 +38,8 @@ export const defaultImageUploadSettings: ImageUploadSettings = {
         path: ''
     },
     s3: {
+        source: 'custom',
+        system_id: '',
         bucket: '',
         region: '',
         endpoint: '',

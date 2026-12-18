@@ -69,7 +69,7 @@ func (s *Store) OpenMediaSeeker(media *Media) (io.ReadSeekCloser, error) {
 		}
 	}
 	if media != nil && media.Owner != "" {
-		if cfg := s.userS3Config(media.Owner); cfg != nil {
+		if cfg := s.mediaS3Config(media); cfg != nil {
 			client, err := NewS3Client(cfg)
 			if err != nil {
 				return nil, err

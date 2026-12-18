@@ -15,6 +15,7 @@ import (
 	"github.com/songtianlun/diarum/internal/auth"
 	"github.com/songtianlun/diarum/internal/backup"
 	"github.com/songtianlun/diarum/internal/store"
+	"github.com/songtianlun/diarum/internal/systems3"
 	"github.com/songtianlun/diarum/internal/visits"
 )
 
@@ -434,12 +435,14 @@ const visitPullTimeout = 30 * time.Minute
 type adminVisitRoutes struct {
 	tracker *visits.Tracker
 	store   *store.Store
+	s3      *systems3.Service
 }
 
 // RegisterAdminVisitRoutes serves the admin console's visitor statistics:
 // settings, every owner's statistics and logs, and the S3 archive.
-func RegisterAdminVisitRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.MiddlewareFunc, t *visits.Tracker) {
-	r := &adminVisitRoutes{tracker: t, store: s}
+// sys may be nil: no system S3 services are then offered.
+func RegisterAdminVisitRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.MiddlewareFunc, t *visits.Tracker, sys *systems3.Service) {
+	r := &adminVisitRoutes{tracker: t, store: s, s3: sys}
 	h := &visitHandlers{tracker: t, store: s, filter: adminVisitFilter}
 	available := func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
@@ -492,14 +495,15 @@ func adminVisitFilter(c echo.Context) (visits.Filter, error) {
 
 type visitSettingsResponse struct {
 	visits.Settings
-	SecretSet      bool           `json:"secret_set"`
-	SharedS3       bool           `json:"shared_s3_available"`
-	SharedBucket   string         `json:"shared_s3_bucket"`
-	SystemS3       bool           `json:"system_s3_available"`
-	SystemS3Path   string         `json:"system_s3_path"`
-	State          visits.State   `json:"state"`
-	ServerTimezone string         `json:"server_timezone"`
-	Limits         map[string]int `json:"limits"`
+	SecretSet      bool              `json:"secret_set"`
+	SharedS3       bool              `json:"shared_s3_available"`
+	SharedBucket   string            `json:"shared_s3_bucket"`
+	SystemS3       bool              `json:"system_s3_available"`
+	SystemS3Path   string            `json:"system_s3_path"`
+	SystemOptions  []systems3.Option `json:"system_s3_options"`
+	State          visits.State      `json:"state"`
+	ServerTimezone string            `json:"server_timezone"`
+	Limits         map[string]int    `json:"limits"`
 }
 
 func (r *adminVisitRoutes) settingsResponse() visitSettingsResponse {
@@ -525,7 +529,10 @@ func (r *adminVisitRoutes) settingsResponse() visitSettingsResponse {
 			"pulled_keep_days":      visits.PulledKeepDays,
 		},
 	}
-	resp.SystemS3Path, resp.SystemS3 = r.tracker.SystemS3Path()
+	// Name the service an older setting without an ID means.
+	resp.Archive.SystemID = r.s3.ResolveID(settings.Archive.SystemID, systems3.UseLogs)
+	resp.SystemS3Path, resp.SystemS3 = r.tracker.SystemS3Path(resp.Archive.SystemID)
+	resp.SystemOptions = r.s3.Options(systems3.UseLogs, systems3.FolderVisits, nil)
 	// The secret never leaves the server.
 	resp.Archive.S3.Secret = ""
 	return resp
@@ -552,6 +559,7 @@ func (r *adminVisitRoutes) putSettings(c echo.Context) error {
 		"max_records":            [2]int{previous.MaxRecords, next.MaxRecords},
 		"archive_enabled":        [2]bool{previous.Archive.Enabled, next.Archive.Enabled},
 		"archive_source":         [2]string{previous.Archive.Source, next.Archive.Source},
+		"archive_system_id":      [2]string{previous.Archive.SystemID, next.Archive.SystemID},
 		"archive_retention_days": [2]int{previous.Archive.RetentionDays, next.Archive.RetentionDays},
 		"secret_changed":         body.Archive.S3.Secret != "",
 	})
@@ -560,16 +568,17 @@ func (r *adminVisitRoutes) putSettings(c echo.Context) error {
 
 func (r *adminVisitRoutes) test(c echo.Context) error {
 	var body struct {
-		Source string          `json:"source"`
-		S3     backup.S3Config `json:"s3"`
-		Prefix string          `json:"prefix"`
+		Source   string          `json:"source"`
+		SystemID string          `json:"system_id"`
+		S3       backup.S3Config `json:"s3"`
+		Prefix   string          `json:"prefix"`
 	}
 	if err := c.Bind(&body); err != nil {
 		return badRequest("Invalid request body", err)
 	}
 	ctx, cancel := context.WithTimeout(c.Request().Context(), adminS3Timeout)
 	defer cancel()
-	if err := r.tracker.TestArchive(ctx, body.Source, body.S3, body.Prefix); err != nil {
+	if err := r.tracker.TestArchive(ctx, body.Source, body.SystemID, body.S3, body.Prefix); err != nil {
 		return badRequest("Connection test failed: "+err.Error(), nil)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ok": true})

@@ -311,17 +311,17 @@ func TestPullBusy(t *testing.T) {
 func TestTestArchive(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if err := f.t.TestArchive(ctx, S3SourceShared, backup.S3Config{}, ""); err == nil || !strings.Contains(err.Error(), "audit") {
+	if err := f.t.TestArchive(ctx, S3SourceShared, "", backup.S3Config{}, ""); err == nil || !strings.Contains(err.Error(), "audit") {
 		t.Fatalf("shared without S3 = %v", err)
 	}
-	if err := f.t.TestArchive(ctx, S3SourceCustom, backup.S3Config{Bucket: "b"}, ""); err == nil || !strings.Contains(err.Error(), "required") {
+	if err := f.t.TestArchive(ctx, S3SourceCustom, "", backup.S3Config{Bucket: "b"}, ""); err == nil || !strings.Contains(err.Error(), "required") {
 		t.Fatalf("incomplete = %v", err)
 	}
-	if err := f.t.TestArchive(ctx, S3SourceCustom, backup.S3Config{Bucket: "fail", Region: "r", AccessKey: "a", Secret: "s"}, ""); err == nil {
+	if err := f.t.TestArchive(ctx, S3SourceCustom, "", backup.S3Config{Bucket: "fail", Region: "r", AccessKey: "a", Secret: "s"}, ""); err == nil {
 		t.Fatal("connect error hidden")
 	}
 	f.shared = sharedS3()
-	if err := f.t.TestArchive(ctx, S3SourceShared, backup.S3Config{}, "/x/"); err != nil {
+	if err := f.t.TestArchive(ctx, S3SourceShared, "", backup.S3Config{}, "/x/"); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.bucket.Keys()) != 0 {
