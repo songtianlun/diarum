@@ -136,6 +136,36 @@ You can configure the data directory in three ways (in order of priority):
 
 - `DIARUM_DATA_PATH`: Set the data directory path (default: `/app/data`)
 
+#### Single Sign-On (OpenID Connect)
+
+Diarum can sign users in through an OpenID Connect provider such as Keycloak, Authentik, Authelia or Zitadel. It uses the authorization code flow with PKCE. It is off unless configured:
+
+| Variable | Meaning |
+|---|---|
+| `DIARUM_OIDC_ISSUER` | The provider's issuer URL, e.g. `https://sso.example.com/realms/home` |
+| `DIARUM_OIDC_CLIENT_ID` | The client ID registered with the provider |
+| `DIARUM_OIDC_CLIENT_SECRET` | The client secret (omit for a public client) |
+| `DIARUM_OIDC_CLIENT_SECRET_FILE` | A file holding the secret instead, e.g. a Docker secret |
+| `DIARUM_OIDC_REDIRECT_URL` | This site's public URL followed by `/api/v1/auth/oidc/callback`; register the same URL with the provider |
+| `DIARUM_OIDC_SCOPES` | Scopes to request (default: `openid profile email`) |
+| `DIARUM_OIDC_NAME` | The label on the sign-in button (default: `SSO`) |
+| `DIARUM_OIDC_ALLOWED_GROUPS` | Comma-separated groups; only their members may sign in through the provider (checked on every sign-in). Write `/parent/child` to require an exact group path (see below) |
+| `DIARUM_OIDC_GROUPS_CLAIM` | The ID token claim listing the person's groups or roles (default: `groups`); a dotted name such as `resource_access.diarum.roles` reaches into nested objects |
+| `DIARUM_REGISTRATION` | `open` or `closed`. Defaults to `open`, or to `closed` once single sign-on is configured |
+| `DIARUM_PASSWORD_LOGIN` | `all` (default) or `admin`, which keeps password sign-in for admins only |
+
+How it behaves:
+
+- **Create the admin first, with a password.** The first account is the admin, so the provider never creates it: until it exists, the sign-in page offers registration even when registration is closed, and signing in through the provider is refused. That password keeps working when the provider is down.
+- The first time someone signs in through the provider, an account is created for them if they are in one of `DIARUM_OIDC_ALLOWED_GROUPS`, or, with no groups configured, only if registration is `open`. With registration `closed` and no groups, the provider creates no accounts at all.
+- Accounts are tied to the provider's issuer and subject, never to a username or email, so nobody can take over an existing account by claiming its email address. These accounts have no password and cannot be signed in to with one.
+- Removing someone from the allowed groups stops their next sign-in. A session they already hold stays valid until it expires (up to 30 days); Diarum sessions cannot be revoked one by one.
+- **Use a role, not a group name, when you can.** A group *name* can be forged by anyone who can create groups: Keycloak, for one, allows "/" inside a group name, so a top-level group named `family/journal` has exactly the same path as `/family/journal`. A role that belongs to Diarum's own client cannot be made that way. In Keycloak: create the client role `journal` on the `diarum` client, map it onto the group(s) whose members should get in, add a "User Client Role" mapper (client `diarum`, claim name `resource_access.${client_id}.roles`, ID token on), then set `DIARUM_OIDC_GROUPS_CLAIM=resource_access.diarum.roles` and `DIARUM_OIDC_ALLOWED_GROUPS=journal`. A dotted claim name is followed into nested objects when no claim has that exact name (an exact name wins, so keep claim mappers admin-only). The claim must be a list of strings or a single string; an object counts as no groups at all. Anyone who holds the role gets in, however they got it: through a composite role, or because it was added to the realm's default roles (which admits every user in the realm).
+- **If you gate on groups anyway**, have the provider send full paths and list the path (`/journal`): a path only matches exactly, and a plain name such as `journal` matches every group of that name anywhere in the tree. Prefer a top-level group, and remember the gate is only as strong as your control over who may create groups at the provider.
+- If the provider moves to a new address, run `diarum users move-issuer <old> <new>`. If someone is deleted and re-created at the provider, they get a new subject: `diarum users identities` shows the links and `diarum users link <user> <issuer> <subject>` gives them their diary back.
+- The issuer must use HTTPS (plain HTTP is accepted only on localhost). On an HTTPS site the sign-in cookies use the `__Host-` prefix, so a neighbouring subdomain cannot plant them.
+- An incomplete, empty or invalid setting, or an unknown `DIARUM_OIDC_*` variable, stops the server at startup rather than silently leaving single sign-on off or a group limit unset.
+
 ### Command Line
 
 The same binary manages users, which is handy inside a container. Commands read the data directory from `--data-dir` or `DIARUM_DATA_PATH` (already set in the Docker image), and work while the server is running.
@@ -358,6 +388,36 @@ docker compose up -d
 #### Docker 环境变量
 
 - `DIARUM_DATA_PATH`：设置数据目录路径（默认：`/app/data`）
+
+#### 单点登录（OpenID Connect）
+
+Diarum 可以通过 Keycloak、Authentik、Authelia、Zitadel 等 OpenID Connect 身份提供方登录，使用带 PKCE 的授权码流程。未配置时该功能关闭：
+
+| 变量 | 含义 |
+|---|---|
+| `DIARUM_OIDC_ISSUER` | 身份提供方的 issuer 地址，例如 `https://sso.example.com/realms/home` |
+| `DIARUM_OIDC_CLIENT_ID` | 在身份提供方注册的客户端 ID |
+| `DIARUM_OIDC_CLIENT_SECRET` | 客户端密钥（公开客户端可省略） |
+| `DIARUM_OIDC_CLIENT_SECRET_FILE` | 改用文件提供密钥，例如 Docker secret |
+| `DIARUM_OIDC_REDIRECT_URL` | 本站的公开地址加上 `/api/v1/auth/oidc/callback`；需在身份提供方注册同一地址 |
+| `DIARUM_OIDC_SCOPES` | 请求的 scope（默认：`openid profile email`） |
+| `DIARUM_OIDC_NAME` | 登录按钮上的名称（默认：`SSO`） |
+| `DIARUM_OIDC_ALLOWED_GROUPS` | 逗号分隔的组名；只有这些组的成员可以通过身份提供方登录（每次登录都会检查）。写成 `/父组/子组` 则要求完全匹配组路径（见下文） |
+| `DIARUM_OIDC_GROUPS_CLAIM` | ID token 中列出用户所属组或角色的声明（默认：`groups`）；`resource_access.diarum.roles` 这样带点的名称会沿嵌套对象查找 |
+| `DIARUM_REGISTRATION` | `open` 或 `closed`。默认 `open`；配置单点登录后默认 `closed` |
+| `DIARUM_PASSWORD_LOGIN` | `all`（默认）或 `admin`，后者只允许管理员使用密码登录 |
+
+行为说明：
+
+- **请先用密码创建管理员。** 第一个账户就是管理员，因此身份提供方从不创建它：在它存在之前，即使注册已关闭，登录页也会提供注册入口，而通过身份提供方登录会被拒绝。这个密码在身份提供方不可用时依然可以登录。
+- 用户首次通过身份提供方登录时，如果属于 `DIARUM_OIDC_ALLOWED_GROUPS` 中的某个组，就会为其创建账户；未配置组时，仅在注册为 `open` 时创建。注册为 `closed` 且未配置组时，身份提供方不会创建任何账户。
+- 账户与提供方的 issuer 和 subject 绑定，而不是用户名或邮箱，因此无法通过声称某个邮箱来接管已有账户。这类账户没有密码，也无法用密码登录。
+- 将某人移出允许的组后，其下一次登录会被拒绝；已持有的会话在过期前（最长 30 天）仍然有效，Diarum 的会话无法逐个撤销。
+- **能用角色就不要用组名。** 能创建组的人可以伪造组*名*：例如 Keycloak 允许组名中包含“/”，名为 `family/journal` 的顶层组与 `/family/journal` 路径完全相同。属于 Diarum 自身客户端的角色无法这样伪造。在 Keycloak 中：在 `diarum` 客户端上创建客户端角色 `journal`，把它映射到应当允许登录的组上，添加一个“User Client Role”映射器（客户端 `diarum`，声明名 `resource_access.${client_id}.roles`，开启 ID token），然后设置 `DIARUM_OIDC_GROUPS_CLAIM=resource_access.diarum.roles` 和 `DIARUM_OIDC_ALLOWED_GROUPS=journal`。当没有完全同名的声明时，带点的声明名会沿嵌套对象查找（完全同名的声明优先，因此声明映射器应只允许管理员配置）。该声明必须是字符串列表或单个字符串；值为对象时视为不属于任何组。无论通过何种方式获得该角色都会被允许登录：包括组合角色，或把它加入领域的默认角色（这会允许领域中的所有用户）。
+- **如果仍按组限制**，请让身份提供方发送完整路径并写成路径（`/journal`）：路径只做完全匹配，而 `journal` 这样的组名会匹配树中任何位置的同名组。建议使用顶层组，并记住组限制的强度取决于你对身份提供方中“谁能创建组”的控制。
+- 身份提供方更换地址时，运行 `diarum users move-issuer <旧地址> <新地址>`。若用户在身份提供方被删除后重建，会得到新的 subject：`diarum users identities` 列出关联，`diarum users link <用户> <issuer> <subject>` 可以把日记交还给他。
+- issuer 必须使用 HTTPS（仅 localhost 允许 HTTP）。在 HTTPS 站点上，登录 cookie 使用 `__Host-` 前缀，相邻子域名无法植入。
+- 配置不完整、为空、无效，或出现未知的 `DIARUM_OIDC_*` 变量时，服务会在启动时报错退出，而不是悄悄关闭单点登录或取消组限制。
 
 ### 命令行
 

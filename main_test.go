@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/songtianlun/diarum/internal/audit"
+	"github.com/songtianlun/diarum/internal/auth"
 
 	"github.com/songtianlun/diarum/internal/logger"
 	"github.com/songtianlun/diarum/internal/store"
@@ -388,5 +390,174 @@ func TestUsersCommand(t *testing.T) {
 	out.Reset()
 	if err := run([]string{"help"}, &out); err != nil || !strings.Contains(out.String(), "users set-role") {
 		t.Fatalf("help: %v %s", err, out.String())
+	}
+}
+
+func TestUsersIdentityCommands(t *testing.T) {
+	dir := t.TempDir()
+	appStore, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	const oldIssuer, newIssuer = "https://old.example.com/realms/home", "https://sso.example.com/realms/home"
+	if _, err := appStore.CreateUser("root", "root@example.com", "hash"); err != nil {
+		t.Fatal(err)
+	}
+	alice, err := appStore.CreateUserForIdentity(ctx, oldIssuer, "sub-a", "alice", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	appStore.Close()
+	cli := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := run(append([]string{"users"}, append(args, "--data-dir", dir)...), &out)
+		return out.String(), err
+	}
+
+	out, err := cli("identities")
+	if err != nil || !strings.Contains(out, "alice") || !strings.Contains(out, oldIssuer) || !strings.Contains(out, "sub-a") {
+		t.Fatalf("identities: %v\n%s", err, out)
+	}
+	if out, err = cli("identities", "--json"); err != nil || !strings.Contains(out, `"subject": "sub-a"`) {
+		t.Fatalf("identities --json: %v\n%s", err, out)
+	}
+	if out, err = cli("move-issuer", oldIssuer, newIssuer); err != nil || !strings.Contains(out, "Moved 1 link(s)") {
+		t.Fatalf("move-issuer: %v\n%s", err, out)
+	}
+	if _, err = cli("move-issuer", newIssuer, newIssuer); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("move-issuer onto itself: %v", err)
+	}
+	if out, err = cli("link", "alice", newIssuer, "sub-a-new"); err != nil || !strings.Contains(out, "sub-a-new now signs in as alice ("+alice.ID+", -).") {
+		t.Fatalf("link: %v\n%s", err, out)
+	}
+	if out, err = cli("link", "root", newIssuer, "sub-a-new"); err != nil || !strings.Contains(out, "the link moved from account "+alice.ID) {
+		t.Fatalf("link taking over a subject: %v\n%s", err, out)
+	}
+	for _, args := range [][]string{
+		{"identities", "extra"},
+		{"link", "alice", newIssuer},
+		{"link", "nobody", newIssuer, "sub"},
+		{"link", "alice", "", "sub"},
+		{"move-issuer", oldIssuer},
+		{"move-issuer", "not a url at all", newIssuer},
+		{"move-issuer", newIssuer, "sso.example.com"},
+		{"move-issuer", "https://never.example.com", newIssuer},
+	} {
+		if _, err := cli(args...); err == nil {
+			t.Errorf("expected an error for %v", args)
+		}
+	}
+	// Emails are not accepted (one could be another account's username),
+	// and a string that is one account's ID and another's username is refused.
+	if _, err := cli("link", "root@example.com", newIssuer, "sub-c"); err == nil || !strings.Contains(err.Error(), "emails are not accepted") {
+		t.Fatalf("link by email: %v", err)
+	}
+	if _, err := cli("link", "alice", "HTTPS://SSO.EXAMPLE.COM", "sub-c"); err == nil || !strings.Contains(err.Error(), "lower case") {
+		t.Fatalf("link to an issuer the server would refuse: %v", err)
+	}
+	appStore, err = store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := appStore.CreateUser(alice.ID, "", "hash"); err != nil {
+		t.Fatal(err)
+	}
+	appStore.Close()
+	if _, err := cli("link", alice.ID, newIssuer, "sub-c"); err == nil || !strings.Contains(err.Error(), "one account's ID and another's username") {
+		t.Fatalf("ambiguous link: %v", err)
+	}
+	logs, err := os.ReadDir(audit.Dir(dir))
+	if err != nil || len(logs) == 0 {
+		t.Fatalf("audit dir: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(audit.Dir(dir), logs[0].Name()))
+	if err != nil || strings.Count(string(raw), audit.ActionAdminIdentity) != 3 {
+		t.Fatalf("audit log = %s (%v)", raw, err)
+	}
+
+	// A fresh install has no links to show.
+	empty := t.TempDir()
+	var buf bytes.Buffer
+	if err := run([]string{"users", "identities", "--data-dir", empty}, &buf); err != nil || !strings.Contains(buf.String(), "No single sign-on links yet.") {
+		t.Fatalf("empty identities: %v %s", err, buf.String())
+	}
+	// A data directory that cannot be opened is an error for every command.
+	blocked := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocked, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"identities"}, {"link", "a", "b", "c"}, {"move-issuer", "a", "b"}} {
+		if err := run(append([]string{"users"}, append(args, "--data-dir", blocked)...), io.Discard); err == nil {
+			t.Errorf("%v on an unusable data dir succeeded", args)
+		}
+	}
+}
+
+func TestConfigureAuth(t *testing.T) {
+	s, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	env := func(values map[string]string) func(string) (string, bool) {
+		return func(key string) (string, bool) {
+			value, ok := values[key]
+			return value, ok
+		}
+	}
+	sso := map[string]string{
+		"DIARUM_OIDC_ISSUER":       "https://sso.example.com/realms/home",
+		"DIARUM_OIDC_CLIENT_ID":    "diarum",
+		"DIARUM_OIDC_REDIRECT_URL": "https://diary.example.com" + auth.OIDCCallbackPath,
+	}
+
+	// Nothing set: no single sign-on, and the behaviour of every release so far.
+	svc := auth.NewService(s)
+	provider, err := configureAuth(svc, s.AuthSecret, nil, env(nil), os.ReadFile)
+	if err != nil || provider != nil || svc.Policy != auth.DefaultPolicy() {
+		t.Fatalf("unconfigured: %v, %v, %+v", provider, err, svc.Policy)
+	}
+
+	// Single sign-on set up: registration closes unless asked to stay open.
+	svc = auth.NewService(s)
+	provider, err = configureAuth(svc, s.AuthSecret, nil, env(sso), os.ReadFile)
+	if err != nil || provider == nil || svc.Policy.RegistrationOpen {
+		t.Fatalf("configured: %v, %v, %+v", provider, err, svc.Policy)
+	}
+
+	// Every misconfiguration stops the server instead of being ignored.
+	broken := []map[string]string{
+		{"DIARUM_OIDC_ISSUER": "https://sso.example.com"},
+		{"DIARUM_REGISTRATION": "nope"},
+		{"DIARUM_PASSWORD_LOGIN": "nobody"},
+	}
+	for _, values := range broken {
+		if provider, err := configureAuth(auth.NewService(s), s.AuthSecret, nil, env(values), os.ReadFile); err == nil || provider != nil {
+			t.Errorf("%v accepted", values)
+		}
+	}
+	if provider, err := configureAuth(auth.NewService(s), nil, nil, env(sso), os.ReadFile); err == nil || provider != nil {
+		t.Error("single sign-on accepted without an auth secret")
+	}
+	// A mistyped key is refused rather than ignored.
+	if provider, err := configureAuth(auth.NewService(s), s.AuthSecret, []string{"DIARUM_OIDC_ALLOWED_GROUP=journal"}, env(sso), os.ReadFile); err == nil || provider != nil || !strings.Contains(err.Error(), "DIARUM_OIDC_ALLOWED_GROUP") {
+		t.Errorf("a mistyped setting was accepted: %v", err)
+	}
+	// Plain http works, with a warning.
+	plain := map[string]string{"DIARUM_OIDC_REDIRECT_URL": "http://diary.example.com" + auth.OIDCCallbackPath}
+	for k, v := range sso {
+		if _, set := plain[k]; !set {
+			plain[k] = v
+		}
+	}
+	if provider, err := configureAuth(auth.NewService(s), s.AuthSecret, nil, env(plain), os.ReadFile); err != nil || provider == nil || provider.SecureCookies() {
+		t.Errorf("plain http site: %v, %v", provider, err)
+	}
+
+	// And it does stop the server.
+	t.Setenv("DIARUM_REGISTRATION", "nope")
+	if err := run([]string{"serve", "-data-dir", t.TempDir(), "-http", "127.0.0.1:0"}, io.Discard); err == nil || !strings.Contains(err.Error(), "DIARUM_REGISTRATION") {
+		t.Fatalf("serve with a bad setting = %v", err)
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -12,6 +13,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/songtianlun/diarum/internal/audit"
+	"github.com/songtianlun/diarum/internal/auth"
 	"github.com/songtianlun/diarum/internal/store"
 )
 
@@ -23,6 +25,11 @@ Commands:
   users list                      List users and their roles
   users set-role <user> <role>    Set a user's role to "user" or "admin"
                                   (<user> is a username, email or ID)
+  users identities                List single sign-on links (issuer, subject, user)
+  users link <username|id> <issuer> <subject>
+                                  Link a provider subject to an existing user,
+                                  e.g. after they were re-created at the provider
+  users move-issuer <old> <new>   Move every link to a provider's new address
   help                            Show this help
 
 Common options:
@@ -34,7 +41,7 @@ Common options:
 // uses, so it also works inside a running container.
 func runUsers(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("missing subcommand: users list | users set-role <user> <role>")
+		return errors.New("missing subcommand: users list | set-role | identities | link | move-issuer")
 	}
 	sub, rest := args[0], args[1:]
 
@@ -72,6 +79,36 @@ func runUsers(args []string, stdout io.Writer) error {
 		}
 		defer appStore.Close()
 		return setUserRole(appStore, stdout, positional[0], role)
+	case "identities":
+		if len(positional) != 0 {
+			return errors.New("usage: diarum users identities [--data-dir DIR] [--json]")
+		}
+		appStore, err := store.Open(*dataDir)
+		if err != nil {
+			return err
+		}
+		defer appStore.Close()
+		return listIdentities(appStore, stdout, *asJSON)
+	case "link":
+		if len(positional) != 3 {
+			return errors.New("usage: diarum users link <username|id> <issuer> <subject> [--data-dir DIR]")
+		}
+		appStore, err := store.Open(*dataDir)
+		if err != nil {
+			return err
+		}
+		defer appStore.Close()
+		return linkIdentity(appStore, stdout, positional[0], strings.TrimSpace(positional[1]), strings.TrimSpace(positional[2]))
+	case "move-issuer":
+		if len(positional) != 2 {
+			return errors.New("usage: diarum users move-issuer <old-issuer> <new-issuer> [--data-dir DIR]")
+		}
+		appStore, err := store.Open(*dataDir)
+		if err != nil {
+			return err
+		}
+		defer appStore.Close()
+		return moveIssuer(appStore, stdout, strings.TrimSpace(positional[0]), strings.TrimSpace(positional[1]))
 	default:
 		return fmt.Errorf("unknown users subcommand: %s", sub)
 	}
@@ -151,6 +188,107 @@ func setUserRole(appStore *store.Store, stdout io.Writer, identity, role string)
 		}
 	}
 	return nil
+}
+
+func listIdentities(appStore *store.Store, stdout io.Writer, asJSON bool) error {
+	identities, err := appStore.ListIdentities()
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(identities)
+	}
+	if len(identities) == 0 {
+		_, err := fmt.Fprintln(stdout, "No single sign-on links yet.")
+		return err
+	}
+	w := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "USERNAME\tISSUER\tSUBJECT\tLINKED")
+	for _, identity := range identities {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", identity.Username, identity.Issuer, identity.Subject, shortTime(identity.Created))
+	}
+	return w.Flush()
+}
+
+// exactUser resolves who, an account ID or username, to exactly one
+// account. Email addresses are not accepted: an email can be another
+// account's username, and handing a diary to the wrong one of the two would
+// be silent. A string that is one account's ID and another's username is
+// refused too.
+func exactUser(appStore *store.Store, who string) (*store.User, error) {
+	rows, err := appStore.DB.Query(`SELECT id FROM users WHERE id = ? OR username = ?`, who, who)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	switch len(ids) {
+	case 0:
+		return nil, fmt.Errorf("no account has the ID or username %q (emails are not accepted here)", who)
+	case 1:
+		return appStore.GetUserByID(ids[0])
+	default:
+		return nil, fmt.Errorf("%q is one account's ID and another's username (%s); nothing was changed", who, strings.Join(ids, ", "))
+	}
+}
+
+func linkIdentity(appStore *store.Store, stdout io.Writer, who, issuer, subject string) error {
+	if err := auth.CheckIssuer(issuer); err != nil {
+		return fmt.Errorf("link: %w (nothing was changed)", err)
+	}
+	target, err := exactUser(appStore, who)
+	if err != nil {
+		return err
+	}
+	previous, err := appStore.LinkIdentity(context.Background(), target.ID, issuer, subject)
+	if err != nil {
+		return err
+	}
+	cliAudit(appStore, audit.ActionAdminIdentity, target.Username, map[string]any{"user_id": target.ID, "issuer": issuer, "subject": subject, "previous_owner": previous})
+	if previous != "" && previous != target.ID {
+		_, err = fmt.Fprintf(stdout, "%s now signs in as %s (%s, %s); the link moved from account %s, which is left as it was.\n", subject, target.Username, target.ID, dash(target.Email), previous)
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "%s now signs in as %s (%s, %s).\n", subject, target.Username, target.ID, dash(target.Email))
+	return err
+}
+
+func moveIssuer(appStore *store.Store, stdout io.Writer, from, to string) error {
+	for _, issuer := range []string{from, to} {
+		if err := auth.CheckIssuer(issuer); err != nil {
+			return fmt.Errorf("move-issuer: %w (nothing was changed)", err)
+		}
+	}
+	moved, err := appStore.MoveIssuer(context.Background(), from, to)
+	if err != nil {
+		return fmt.Errorf("move-issuer: %w (nothing was changed)", err)
+	}
+	cliAudit(appStore, audit.ActionAdminIdentity, "", map[string]any{"from": from, "to": to, "moved": moved})
+	_, err = fmt.Fprintf(stdout, "Moved %d link(s) from %s to %s.\nSet DIARUM_OIDC_ISSUER=%s and restart now: until then, sign-ins still use the old issuer and would create new, empty accounts.\n", moved, from, to, to)
+	return err
+}
+
+// cliAudit records an admin action taken from the command line.
+func cliAudit(appStore *store.Store, action, target string, detail map[string]any) {
+	if current, err := user.Current(); err == nil {
+		detail["os_user"] = current.Username
+	}
+	if host, err := os.Hostname(); err == nil {
+		detail["host"] = host
+	}
+	if err := audit.AppendDirect(appStore.DataDir, audit.Entry{Source: audit.SourceCLI, Action: action, Target: target, Detail: detail}); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not write audit log: %v\n", err)
+	}
 }
 
 func dash(s string) string {

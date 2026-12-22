@@ -93,7 +93,16 @@ export default defineConfig({
 				],
 				cleanupOutdatedCaches: true,
 				clientsClaim: true,
+				// Page loads under /api/ are the server's to answer, not the app
+				// shell's: single sign-on starts and ends with one.
+				navigateFallbackDenylist: [/^\/api\//],
 				runtimeCaching: [
+					{
+						// Single sign-on is never answered from a cache: these replies
+						// are one-off redirects to the identity provider and sessions.
+						urlPattern: /\/api\/v1\/auth\/(oidc\/|config$)/i,
+						handler: 'NetworkOnly'
+					},
 					{
 						urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
 						handler: 'CacheFirst',

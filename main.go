@@ -152,6 +152,10 @@ func run(args []string, stdout io.Writer) error {
 
 	configService := config.NewConfigService(appStore)
 	authService := auth.NewService(appStore)
+	oidcProvider, err := configureAuth(authService, appStore.AuthSecret, os.Environ(), os.LookupEnv, os.ReadFile)
+	if err != nil {
+		return err
+	}
 
 	// The audit trail is best effort: if its directory cannot be created the
 	// app still runs, just without recording.
@@ -222,6 +226,7 @@ func run(args []string, stdout io.Writer) error {
 	}
 
 	api.RegisterAuthRoutes(e, appStore, authService)
+	api.RegisterOIDCRoutes(e, appStore, authService, oidcProvider)
 	api.RegisterDiaryRoutes(e, appStore, authMiddleware, onDiaryChanged)
 	api.RegisterMediaRoutes(e, appStore, authMiddleware)
 	api.RegisterDayRoutes(e, appStore, authMiddleware)
@@ -272,6 +277,43 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 	return nil
+}
+
+// configureAuth applies the sign-in settings from the environment: who may
+// register, who may use a password, and the identity provider, if any. It
+// returns a nil provider when single sign-on is not configured, and an error
+// (which stops the server) when the settings are incomplete or invalid.
+func configureAuth(authService *auth.Service, authSecret []byte, environ []string, lookup func(string) (string, bool), readFile func(string) ([]byte, error)) (*auth.OIDC, error) {
+	if unknown := auth.UnknownOIDCSettings(environ); len(unknown) > 0 {
+		return nil, fmt.Errorf("unknown single sign-on setting(s): %s", strings.Join(unknown, ", "))
+	}
+	getenv := func(key string) string {
+		value, _ := lookup(key)
+		return value
+	}
+	oidcConfig, err := auth.OIDCConfigFromEnv(lookup, readFile)
+	if err != nil {
+		return nil, err
+	}
+	if authService.Policy, err = auth.PolicyFromEnv(getenv, oidcConfig != nil); err != nil {
+		return nil, err
+	}
+	if oidcConfig == nil {
+		return nil, nil
+	}
+	provider, err := auth.NewOIDC(*oidcConfig, authSecret)
+	if err != nil {
+		return nil, err
+	}
+	if !provider.SecureCookies() {
+		log.Printf("Warning: DIARUM_OIDC_REDIRECT_URL is plain http; sign-in cookies can be read or planted by anyone on the network or a neighbouring site")
+	}
+	if len(oidcConfig.AllowedGroups) > 0 {
+		log.Printf("Single sign-on: %s (%s), groups %s", oidcConfig.Name, oidcConfig.Issuer, strings.Join(oidcConfig.AllowedGroups, ", "))
+	} else {
+		log.Printf("Single sign-on: %s (%s), no group limit", oidcConfig.Name, oidcConfig.Issuer)
+	}
+	return provider, nil
 }
 
 // flushAuditOnSignal writes out merged audit entries (and runs closers, such
