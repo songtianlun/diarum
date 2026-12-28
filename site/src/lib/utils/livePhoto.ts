@@ -23,6 +23,8 @@
  * decoder loaded only when needed.
  */
 
+import { withHeicExif } from './heicExif';
+
 export type LiveMode = 'loop' | 'once' | 'off';
 
 export const LIVE_MODES: LiveMode[] = ['loop', 'once', 'off'];
@@ -289,13 +291,14 @@ async function decodeHeicNatively(file: Blob): Promise<Blob | null> {
 	}
 }
 
-/** Converts a HEIC/HEIF image to JPEG. */
+/** Converts a HEIC/HEIF image to JPEG, keeping its EXIF metadata. */
 export async function heicToJpeg(file: File, data: Blob = file): Promise<File> {
 	let jpeg = await decodeHeicNatively(data);
 	if (!jpeg) {
 		const { heicTo } = await import('heic-to');
 		jpeg = await heicTo({ blob: data, type: 'image/jpeg', quality: 0.92 });
 	}
+	jpeg = await withHeicExif(jpeg, data);
 	return new File([jpeg], withExtension(file.name, 'jpg'), { type: 'image/jpeg', lastModified: file.lastModified });
 }
 

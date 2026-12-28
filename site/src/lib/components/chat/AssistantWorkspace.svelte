@@ -759,6 +759,9 @@
 						<a href="/media" on:click={() => (sidebarOpen = false)} class="px-2 py-1 rounded-lg hover:bg-muted/70 hover:text-foreground">
 							{$t('assistant.navMedia')}
 						</a>
+						<a href="/map" on:click={() => (sidebarOpen = false)} class="px-2 py-1 rounded-lg hover:bg-muted/70 hover:text-foreground">
+							{$t('assistant.navMap')}
+						</a>
 						<ThemeToggle />
 					</div>
 				</div>

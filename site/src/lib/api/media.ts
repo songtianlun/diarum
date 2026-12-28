@@ -10,6 +10,8 @@ export interface MediaWithDiary extends Media {
     managed?: boolean;
     /** The image address, for external images. */
     url?: string;
+    /** Where (WGS84) and, in the camera's local time, when a photo was taken; library timeline only. */
+    location?: { lat: number; lng: number; taken: string };
 }
 
 export async function getAllMedia(page: number = 1, perPage: number = 50): Promise<{

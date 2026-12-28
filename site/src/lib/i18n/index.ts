@@ -6,6 +6,7 @@ import { backupEn, backupZh } from './locales/backup';
 import { adminEn, adminZh } from './locales/admin';
 import { s3En, s3Zh } from './locales/s3';
 import { mediaLibEn, mediaLibZh } from './locales/mediaLib';
+import { photoMapEn, photoMapZh } from './locales/photoMap';
 import { visitsEn, visitsZh, visitsAdminEn, visitsAdminZh } from './locales/visits';
 import { daysEn, daysZh } from './locales/days';
 import { assistantEn, assistantZh } from './locales/assistant';
@@ -28,8 +29,8 @@ const STORAGE_KEY = 'locale';
 type Dict = Record<string, unknown>;
 
 const dictionaries: Record<Locale, Dict> = {
-	en: { ...en, backup: backupEn, admin: { ...adminEn, visits: visitsAdminEn }, mediaLib: mediaLibEn, visits: visitsEn, days: daysEn, s3: s3En, assistant: assistantEn },
-	zh: { ...zh, backup: backupZh, admin: { ...adminZh, visits: visitsAdminZh }, mediaLib: mediaLibZh, visits: visitsZh, days: daysZh, s3: s3Zh, assistant: assistantZh }
+	en: { ...en, backup: backupEn, admin: { ...adminEn, visits: visitsAdminEn }, mediaLib: mediaLibEn, photoMap: photoMapEn, visits: visitsEn, days: daysEn, s3: s3En, assistant: assistantEn },
+	zh: { ...zh, backup: backupZh, admin: { ...adminZh, visits: visitsAdminZh }, mediaLib: mediaLibZh, photoMap: photoMapZh, visits: visitsZh, days: daysZh, s3: s3Zh, assistant: assistantZh }
 };
 
 /**

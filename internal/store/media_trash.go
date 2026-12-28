@@ -92,7 +92,7 @@ func migrateMediaSchema(db *sql.DB) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_diary_images_owner_media ON diary_images(owner, media, url)`,
 	}
-	for _, statement := range statements {
+	for _, statement := range append(statements, mediaLocationSchema...) {
 		if _, err := db.Exec(statement); err != nil {
 			return err
 		}
