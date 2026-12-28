@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -69,11 +70,48 @@ func TestGalleryAndDiaryImages(t *testing.T) {
 		t.Fatalf("external items = %d", external)
 	}
 
+	// One image by its address in an entry, stored or external.
+	lookup := func(src string) (int, store.GalleryItem) {
+		t.Helper()
+		rec := performRequest(t, e, http.MethodGet, "/api/v1/media/lookup?url="+url.QueryEscape(src), nil, nil)
+		var item store.GalleryItem
+		if rec.Code == http.StatusOK {
+			if err := json.Unmarshal(rec.Body.Bytes(), &item); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return rec.Code, item
+	}
+	linked := func(item store.GalleryItem) int {
+		diaries, _ := item.Expand["diary"].([]any)
+		return len(diaries)
+	}
+	if code, item := lookup("/api/v1/files/media/m1/m1.png"); code != http.StatusOK || item.ID != "m1" || !item.Managed || linked(item) != 1 {
+		t.Fatalf("lookup stored = %d %+v", code, item)
+	}
+	if code, item := lookup("https://img.example.com/ext.png"); code != http.StatusOK || item.Managed || item.Name != "ext.png" || !strings.HasPrefix(item.Date, "2024-04-05") || linked(item) != 1 {
+		t.Fatalf("lookup external = %d %+v", code, item)
+	}
+	if code, item := lookup("https://img.example.com/unsaved.png"); code != http.StatusOK || item.Managed || item.Date != "" || linked(item) != 0 {
+		t.Fatalf("lookup unsaved external = %d %+v", code, item)
+	}
+	for _, src := range []string{"", "data:image/png;base64,AA", "/api/v1/files/media/gone/gone.png"} {
+		if code, _ := lookup(src); code != http.StatusNotFound {
+			t.Fatalf("lookup %q = %d", src, code)
+		}
+	}
+	if _, err := s.LookupGalleryItem("someone-else", "/api/v1/files/media/m1/m1.png"); !store.IsNoRows(err) {
+		t.Fatalf("lookup by another user = %v", err)
+	}
+
 	// Several images to the trash at once; external images have no media
 	// record, so they cannot be trashed.
 	result := postMediaIDs(t, e, "/api/v1/media/trash", "m1", "m2", "https://img.example.com/ext.png")
 	if len(result.Done) != 2 || result.Failed["https://img.example.com/ext.png"] != "not found" {
 		t.Fatalf("batch trash = %+v", result)
+	}
+	if code, _ := lookup("/api/v1/files/media/m1/m1.png"); code != http.StatusNotFound {
+		t.Fatalf("lookup trashed = %d", code)
 	}
 	if rec := performRequest(t, e, http.MethodGet, "/api/v1/media/gallery", nil, nil); !strings.Contains(rec.Body.String(), `"totalItems":1`) {
 		t.Fatalf("gallery after trash = %s", rec.Body.String())
@@ -85,5 +123,10 @@ func TestGalleryAndDiaryImages(t *testing.T) {
 	_ = s.Close()
 	if rec := performRequest(t, e, http.MethodGet, "/api/v1/media/gallery", nil, nil); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("gallery on a closed store = %d", rec.Code)
+	}
+	for _, src := range []string{"/api/v1/files/media/m1/m1.png", "https://img.example.com/ext.png"} {
+		if code, _ := lookup(src); code != http.StatusInternalServerError {
+			t.Fatalf("lookup on a closed store = %d", code)
+		}
 	}
 }

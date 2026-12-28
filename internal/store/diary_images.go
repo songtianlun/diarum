@@ -260,6 +260,56 @@ func (s *Store) ListGallery(owner string, page, perPage int) ([]GalleryItem, int
 	return items, total, nil
 }
 
+// LookupGalleryItem returns the library's view of an image by its address in
+// an entry: the stored image it belongs to, or an external image, which may
+// not be recorded yet when the entry showing it is unsaved. An address that
+// is no image, or whose stored image is gone or in the trash, gives
+// sql.ErrNoRows.
+func (s *Store) LookupGalleryItem(owner, rawURL string) (*GalleryItem, error) {
+	src := strings.TrimSpace(rawURL)
+	lower := strings.ToLower(src)
+	if src == "" || strings.HasPrefix(lower, "data:") || strings.HasPrefix(lower, "blob:") {
+		return nil, sql.ErrNoRows
+	}
+	if ids := ReferencedMediaIDs(src); len(ids) > 0 {
+		id := ids[0]
+		rows, err := s.DB.Query(`SELECT `+mediaColumns+` FROM media WHERE id = ? AND owner = ? AND deleted = ''`, id, owner)
+		if err != nil {
+			return nil, err
+		}
+		items, _, err := s.expandMediaRows(owner, rows, 0)
+		if err != nil {
+			return nil, err
+		}
+		if len(items) == 0 {
+			return nil, sql.ErrNoRows
+		}
+		locations, err := s.mediaLocations([]any{id})
+		if err != nil {
+			return nil, err
+		}
+		return &GalleryItem{MediaWithExpand: items[0], Kind: GalleryKindMedia, Managed: true, Location: locations[id]}, nil
+	}
+	external, err := s.externalImageDiaries(owner, []any{src})
+	if err != nil {
+		return nil, err
+	}
+	diaries := external[src]
+	item := &GalleryItem{
+		MediaWithExpand: MediaWithExpand{
+			Media:  Media{Name: externalImageName(src), Owner: owner},
+			Expand: map[string]any{"diary": diaries},
+		},
+		Kind: GalleryKindExternal,
+		URL:  src,
+	}
+	if len(diaries) > 0 {
+		item.Date = DateOnly(diaries[0].Date) + " 00:00:00.000Z"
+		item.Created = item.Date
+	}
+	return item, nil
+}
+
 // externalImageDiaries returns, for each URL, the entries of owner showing
 // it, oldest first.
 func (s *Store) externalImageDiaries(owner string, urls []any) (map[string][]Diary, error) {

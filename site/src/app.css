@@ -1111,3 +1111,49 @@
 		animation: none;
 	}
 }
+
+/* Media details under an image in the lightbox */
+.info-panel {
+	max-width: 56rem;
+	margin: 0 auto;
+	padding: 12px 14px;
+	border-radius: 14px;
+	background: rgb(255 255 255 / 0.08);
+	border: 1px solid rgb(255 255 255 / 0.08);
+	backdrop-filter: blur(12px);
+	font-size: 14px;
+}
+
+.info-panel .info-btn {
+	display: inline-flex;
+	align-items: center;
+	padding: 5px 12px;
+	border-radius: 999px;
+	border: 1px solid rgb(255 255 255 / 0.25);
+	background: transparent;
+	color: #fff;
+	font-size: 12px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.info-panel .info-btn:hover:not(:disabled) {
+	background: rgb(255 255 255 / 0.12);
+}
+
+.info-panel .info-btn:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.info-panel .info-btn.danger {
+	color: rgb(252 165 165);
+	border-color: rgb(248 113 113 / 0.5);
+}
+
+.info-panel .info-btn.danger.solid {
+	background: rgb(220 38 38);
+	border-color: rgb(220 38 38);
+	color: #fff;
+}

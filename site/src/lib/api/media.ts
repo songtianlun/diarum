@@ -72,6 +72,20 @@ export async function fetchGalleryPage(page: number, perPage: number, signal?: A
     return { items: result.items || [], totalPages: result.totalPages || 0, totalItems: result.totalItems || 0 };
 }
 
+/**
+ * The library's details of an image by its address in an entry, or null when
+ * the library does not have it (e.g. it is in the trash). Throws on failure.
+ */
+export async function lookupMedia(url: string, signal?: AbortSignal): Promise<MediaWithDiary | null> {
+    const response = await fetch(`/api/v1/media/lookup?url=${encodeURIComponent(url)}`, {
+        headers: { Authorization: `Bearer ${pb.authStore.token}` },
+        signal
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    return await response.json();
+}
+
 export async function getMediaById(id: string): Promise<MediaWithDiary | null> {
     try {
         const response = await fetch(`/api/v1/media/${encodeURIComponent(id)}`, {
