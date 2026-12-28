@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -36,11 +37,12 @@ func VariantMedia(media *Media, v imaging.Variant) *Media {
 	return &variant
 }
 
-// QueueMediaVariants builds the thumbnail and medium variants of media in the
-// background. It is a no-op for formats without variants and for media that
-// was already processed (or is being processed) by this process.
+// QueueMediaVariants processes an image in the background: it builds the
+// thumbnail and medium variants and reads where the photo was taken. It is a
+// no-op for formats with neither and for media that was already processed (or
+// is being processed) by this process.
 func (s *Store) QueueMediaVariants(media *Media) {
-	if media == nil || !imaging.Supported(media.File) {
+	if media == nil || (!imaging.Supported(media.File) && !imaging.HasMetadata(media.File)) {
 		return
 	}
 	w := &s.variants
@@ -64,7 +66,11 @@ func (s *Store) QueueMediaVariants(media *Media) {
 		defer w.wg.Done()
 		w.slots <- struct{}{}
 		defer func() { <-w.slots }()
-		if err := s.GenerateMediaVariants(&copied); err != nil {
+		if !imaging.Supported(copied.File) {
+			if err := s.LocateMedia(context.Background(), &copied); err != nil {
+				log.Printf("media %s: reading location failed: %v", copied.ID, err)
+			}
+		} else if err := s.GenerateMediaVariants(&copied); err != nil {
 			log.Printf("media %s: generating variants failed: %v", copied.ID, err)
 		}
 		w.mu.Lock()
@@ -78,7 +84,8 @@ func (s *Store) WaitMediaVariants() {
 	s.variants.wg.Wait()
 }
 
-// GenerateMediaVariants builds and stores the variants of media synchronously.
+// GenerateMediaVariants builds and stores the variants of media synchronously
+// and, as it has the original at hand, records where the photo was taken.
 func (s *Store) GenerateMediaVariants(media *Media) error {
 	if !imaging.Supported(media.File) {
 		return nil
@@ -91,6 +98,12 @@ func (s *Store) GenerateMediaVariants(media *Media) error {
 	reader.Close()
 	if err != nil {
 		return fmt.Errorf("read original: %w", err)
+	}
+	// A failure here only leaves the photo to the scheduled location scan.
+	if meta, err := imaging.ReadMetadata(bytes.NewReader(data)); err == nil {
+		if err := s.recordMediaLocation(media.ID, meta); err != nil {
+			log.Printf("media %s: saving location failed: %v", media.ID, err)
+		}
 	}
 	variants, err := imaging.Generate(data, media.File)
 	if err != nil {

@@ -78,6 +78,7 @@ export const assistantEn = {
 	navSearchDesc: 'Find diary entries',
 	navMedia: 'Media',
 	navMediaDesc: 'Browse photos & files',
+	navMap: 'Map',
 	navSettings: 'Settings',
 	navSettingsDesc: 'Preferences & AI config',
 	toggleSidebar: 'Toggle sidebar'
@@ -163,6 +164,7 @@ export const assistantZh: typeof assistantEn = {
 	navSearchDesc: '查找日记内容',
 	navMedia: '媒体库',
 	navMediaDesc: '查看照片与文件',
+	navMap: '地图',
 	navSettings: '设置',
 	navSettingsDesc: '偏好与 AI 配置',
 	toggleSidebar: '切换侧边栏'

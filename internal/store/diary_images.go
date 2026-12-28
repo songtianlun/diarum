@@ -159,6 +159,8 @@ type GalleryItem struct {
 	Managed bool   `json:"managed"`
 	// URL is set for external images.
 	URL string `json:"url,omitempty"`
+	// Location is where a stored photo was taken, when known.
+	Location *MediaLocation `json:"location,omitempty"`
 }
 
 // galleryUnion lists every image of an owner on the timeline: stored images
@@ -228,6 +230,10 @@ func (s *Store) ListGallery(owner string, page, perPage int) ([]GalleryItem, int
 			media[item.ID] = item
 		}
 	}
+	locations, err := s.mediaLocations(mediaIDs)
+	if err != nil {
+		return nil, 0, err
+	}
 	external, err := s.externalImageDiaries(owner, urls)
 	if err != nil {
 		return nil, 0, err
@@ -237,7 +243,7 @@ func (s *Store) ListGallery(owner string, page, perPage int) ([]GalleryItem, int
 	for _, r := range refs {
 		if r.kind == GalleryKindMedia {
 			if item, ok := media[r.key]; ok {
-				items = append(items, GalleryItem{MediaWithExpand: item, Kind: GalleryKindMedia, Managed: true})
+				items = append(items, GalleryItem{MediaWithExpand: item, Kind: GalleryKindMedia, Managed: true, Location: locations[r.key]})
 			}
 			continue
 		}

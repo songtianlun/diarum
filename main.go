@@ -233,6 +233,9 @@ func run(args []string, stdout io.Writer) error {
 	appStore.MediaEvent = mediaLibrary.OnStoreEvent
 	api.RegisterMediaLibraryRoutes(e, appStore, authMiddleware, mediaLibrary)
 	mediaLibrary.Start(context.Background())
+	photoLocator := medialib.NewLocator(appStore)
+	api.RegisterMediaMapRoutes(e, appStore, authMiddleware, photoLocator)
+	photoLocator.Start(context.Background())
 	api.RegisterImageUploadRoutes(e, appStore, authMiddleware, systemS3)
 	api.RegisterSettingsRoutes(e, appStore, authMiddleware)
 	api.RegisterMemosRoutes(e, appStore, authMiddleware, onDiaryChanged)

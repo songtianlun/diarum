@@ -4,6 +4,7 @@
 	import { isAuthenticated } from '$lib/api/client';
 	import { t, getIntlLocale } from '$lib/i18n';
 	import { deleteMediaById, fetchGalleryPage, trashMedia } from '$lib/api/media';
+	import { formatCoordinates, formatTaken } from '$lib/components/map/photos';
 	import Footer from '$lib/components/ui/Footer.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Lightbox from '$lib/components/ui/Lightbox.svelte';
@@ -187,17 +188,28 @@
 <div class="min-h-screen bg-background">
 	<PageHeader title={$t('mediaLib.library.title')}>
 		<span slot="subtitle" class="ml-1 text-sm text-muted-foreground tabular-nums">{countLabel}</span>
-		<a
-			slot="actions"
-			href="/media/trash"
-			class="p-1.5 hover:bg-muted/50 rounded-lg transition-all duration-200 text-muted-foreground hover:text-foreground"
-			title={$t('mediaLib.trash.entryHint')}
-			aria-label={$t('mediaLib.trash.entry')}
-		>
-			<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-			</svg>
-		</a>
+		<svelte:fragment slot="actions">
+			<a
+				href="/map"
+				class="p-1.5 hover:bg-muted/50 rounded-lg transition-all duration-200 text-muted-foreground hover:text-foreground"
+				title={$t('photoMap.entry')}
+				aria-label={$t('photoMap.entry')}
+			>
+				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.4-2.7A1 1 0 013 16.4V5.6a1 1 0 011.4-.9L9 7m0 13l6-3m-6 3V7m6 10l4.6 2.3a1 1 0 001.4-.9V7.6a1 1 0 00-.6-.9L15 4m0 13V4m0 0L9 7" />
+				</svg>
+			</a>
+			<a
+				href="/media/trash"
+				class="p-1.5 hover:bg-muted/50 rounded-lg transition-all duration-200 text-muted-foreground hover:text-foreground"
+				title={$t('mediaLib.trash.entryHint')}
+				aria-label={$t('mediaLib.trash.entry')}
+			>
+				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+				</svg>
+			</a>
+		</svelte:fragment>
 	</PageHeader>
 
 	<main class="max-w-5xl mx-auto px-4 py-6 {selecting ? 'pb-28' : ''}">
@@ -383,6 +395,18 @@
 					</div>
 				{/if}
 
+				{#if viewerItem.media.location}
+					{@const location = viewerItem.media.location}
+					<div class="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3 text-xs text-white/60">
+						<a class="info-chip location" href="/map?photo={encodeURIComponent(viewerItem.media.id ?? '')}" title={$t('photoMap.showOnMap')}>
+							<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" stroke-width="2" /></svg>
+							<span class="tabular-nums">{formatCoordinates(location.lat, location.lng)}</span>
+							<span class="text-white/60">{$t('photoMap.showOnMap')} →</span>
+						</a>
+						{#if location.taken}<span>{$t('photoMap.takenAt', { time: formatTaken(location.taken) })}</span>{/if}
+					</div>
+				{/if}
+
 				{#if !viewerItem.managed}
 					<div class="text-xs text-white/60 mt-2">{$t('mediaLib.library.externalHint')}</div>
 				{/if}
@@ -524,6 +548,13 @@
 		font-size: 12px;
 		cursor: pointer;
 		transition: background 0.15s ease;
+	}
+
+	.info-chip.location {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 30px;
 	}
 
 	.info-chip:hover {

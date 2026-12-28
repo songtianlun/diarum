@@ -420,6 +420,7 @@
 				{ sep: true },
 				{ label: $t('win95.viewAssistant'), action: () => navigate('/assistant') },
 				{ label: $t('win95.viewMedia'), action: () => navigate('/media') },
+				{ label: $t('photoMap.title'), action: () => navigate('/map') },
 				{ label: $t('win95.viewSearch'), action: () => navigate('/search') },
 				{ sep: true },
 				{ label: $t('win95.viewSettings'), action: () => navigate('/settings') }
