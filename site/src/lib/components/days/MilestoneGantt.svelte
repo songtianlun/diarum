@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-	import { countDate, countDay, diffDays, timeDomain, axisTicks, weekday } from '$lib/utils/days';
+	import { countDate, countDay, diffDays, offsetDays, timeDomain, axisTicks, weekday } from '$lib/utils/days';
 	import GanttTip, { type TipContent } from './GanttTip.svelte';
 	import GanttViewport, { type OverviewRow } from './GanttViewport.svelte';
 	import { locale, t } from '$lib/i18n';
@@ -119,7 +119,7 @@
 		const kind = item.origin ? $t('days.milestones.origin') : item.end ? $t('days.gantt.legendEnd') : $t('days.gantt.legendMilestone');
 		const lines: [string, string][] = [[$t('days.gantt.tip.date'), `${item.date} ${weekday(item.date, intl)}`]];
 		if (prev) lines.push([$t('days.gantt.tip.fromPrev'), `${signed(diffDays(prev.date, item.date))} · ${prev.name}`]);
-		if (!item.origin) lines.push([$t('days.gantt.tip.fromDay'), signed(diffDays(origin.date, item.date))]);
+		if (!item.origin) lines.push([$t('days.gantt.tip.fromDay'), signed(offsetDays(origin.date, item.date, includeStart))]);
 		lines.push([$t('days.gantt.tip.fromToday'), relative(item)]);
 		return {
 			title: item.name,

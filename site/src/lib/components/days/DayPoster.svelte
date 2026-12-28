@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Day, DayTag, Milestone } from '$lib/api/days';
 	import TagChip from './TagChip.svelte';
-	import { countDate, countDay, diffDays, spanBetween, weekday, formatCount } from '$lib/utils/days';
+	import { countDate, countDay, countSpan, diffDays, offsetDays, weekday, formatCount } from '$lib/utils/days';
 	import { t, locale } from '$lib/i18n';
 
 	/**
@@ -20,7 +20,7 @@
 
 	let intl = $derived($locale === 'zh' ? 'zh-CN' : 'en-US');
 	let count = $derived(countDay(day, today));
-	let span = $derived(spanBetween(count.ref, count.target));
+	let span = $derived(countSpan(count, day.include_start));
 	let title = $derived(
 		count.direction === 'future'
 			? $t('days.until', { name: day.name })
@@ -190,7 +190,7 @@
 								<span class="text-[13px] font-medium leading-snug break-words min-w-0">
 									{#if m.end}<span class="text-foreground/60">■ </span>{/if}{m.name}
 								</span>
-								<span class="flex-shrink-0 px-1.5 rounded text-[9.5px] leading-4 bg-primary/10 text-primary tabular-nums">{signed(diffDays(day.date, m.date))}</span>
+								<span class="flex-shrink-0 px-1.5 rounded text-[9.5px] leading-4 bg-primary/10 text-primary tabular-nums">{signed(offsetDays(day.date, m.date, day.include_start))}</span>
 							</div>
 							<div class="mt-0.5 text-[10.5px] tabular-nums {passed ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-300'}">{relative(m.date)}</div>
 							{#if m.note}

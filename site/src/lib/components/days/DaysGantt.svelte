@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Day, Milestone } from '$lib/api/days';
-	import { countDate, countDay, diffDays, timeDomain, axisTicks, weekday, type DayCount } from '$lib/utils/days';
+	import { countDate, countDay, diffDays, offsetDays, timeDomain, axisTicks, weekday, type DayCount } from '$lib/utils/days';
 	import GanttTip, { type TipContent } from './GanttTip.svelte';
 	import GanttViewport, { type OverviewRow } from './GanttViewport.svelte';
 	import { goto } from '$app/navigation';
@@ -97,7 +97,7 @@
 	}
 
 	function offset(day: Day, date: string): string {
-		const n = diffDays(day.date, date);
+		const n = offsetDays(day.date, date, day.include_start);
 		if (n === 0) return $t('days.milestones.offsetSame');
 		return n > 0 ? $t('days.milestones.offsetAfter', { n: n.toLocaleString(intl) }) : $t('days.milestones.offsetBefore', { n: (-n).toLocaleString(intl) });
 	}

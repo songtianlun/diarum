@@ -8,7 +8,7 @@
 	import MilestoneGantt, { type GanttItem } from '$lib/components/days/MilestoneGantt.svelte';
 	import { getDay, deleteMilestone, type Day, type Milestone } from '$lib/api/days';
 	import { isAuthenticated } from '$lib/api/client';
-	import { countDate, countDay, diffDays, weekday } from '$lib/utils/days';
+	import { countDate, countDay, diffDays, offsetDays, weekday } from '$lib/utils/days';
 	import { getToday } from '$lib/utils/date';
 	import { t, locale } from '$lib/i18n';
 
@@ -127,7 +127,7 @@
 
 	function offsetLabel(date: string): string {
 		if (!day) return '';
-		const n = diffDays(day.date, date);
+		const n = offsetDays(day.date, date, day.include_start);
 		if (n === 0) return $t('days.milestones.offsetSame');
 		return n > 0 ? $t('days.milestones.offsetAfter', { n }) : $t('days.milestones.offsetBefore', { n: -n });
 	}
