@@ -114,7 +114,11 @@ export const en = {
 		creatingAccount: 'Creating account...',
 		loginFailed: 'Login failed',
 		registrationFailed: 'Registration failed',
-		passwordsMismatch: 'Passwords do not match'
+		passwordsMismatch: 'Passwords do not match',
+		ssoButton: 'Sign in with {name}',
+		ssoOr: 'or',
+		ssoFailed: 'Single sign-on did not complete. Please try again.',
+		ssoDenied: 'Your account is not allowed to use this journal. Ask the administrator for access.'
 	},
 	diaryOverview: {
 		title: 'Calendar',

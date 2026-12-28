@@ -432,6 +432,9 @@ func createSchema(db *sql.DB) error {
 	if err := migrateDaysSchema(db); err != nil {
 		return err
 	}
+	if err := migrateIdentitySchema(db); err != nil {
+		return err
+	}
 	return migrateHolidaySchema(db)
 }
 
@@ -930,19 +933,7 @@ func (s *Store) GetUserByIdentity(identity string) (*User, error) {
 }
 
 func (s *Store) CreateUser(username, email, passwordHash string) (*User, error) {
-	id, err := GenerateID()
-	if err != nil {
-		return nil, err
-	}
-	tokenKey, err := GenerateTokenKey()
-	if err != nil {
-		return nil, err
-	}
-	now := nowString()
-	// The first account becomes the admin; everyone after it is a plain
-	// user. One statement keeps the check and the insert atomic.
-	_, err = s.DB.Exec(`INSERT INTO users(avatar, created, email, emailVisibility, id, lastLoginAlertSentAt, lastResetSentAt, lastVerificationSentAt, name, passwordHash, tokenKey, updated, username, verified, role)
-		VALUES('', ?, ?, false, ?, '', '', '', '', ?, ?, ?, ?, false, CASE WHEN EXISTS(SELECT 1 FROM users) THEN ? ELSE ? END)`, now, email, id, passwordHash, tokenKey, now, username, RoleUser, RoleAdmin)
+	id, err := insertUser(s.DB, username, email, passwordHash, false)
 	if err != nil {
 		return nil, err
 	}

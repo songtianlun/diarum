@@ -104,7 +104,11 @@ export const zh = {
 		creatingAccount: '创建中…',
 		loginFailed: '登录失败',
 		registrationFailed: '注册失败',
-		passwordsMismatch: '两次输入的密码不一致'
+		passwordsMismatch: '两次输入的密码不一致',
+		ssoButton: '使用 {name} 登录',
+		ssoOr: '或',
+		ssoFailed: '单点登录未完成，请重试。',
+		ssoDenied: '你的账户无权使用此日记。请联系管理员开通。'
 	},
 	diaryOverview: {
 		title: '日历',

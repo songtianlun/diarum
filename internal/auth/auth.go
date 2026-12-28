@@ -21,10 +21,12 @@ type Claims struct {
 
 type Service struct {
 	store *store.Store
+	// Policy is who may register and who may sign in with a password.
+	Policy Policy
 }
 
 func NewService(store *store.Store) *Service {
-	return &Service{store: store}
+	return &Service{store: store, Policy: DefaultPolicy()}
 }
 
 func (s *Service) HashPassword(password string) (string, error) {
@@ -33,7 +35,18 @@ func (s *Service) HashPassword(password string) (string, error) {
 }
 
 func (s *Service) VerifyPassword(hash, password string) bool {
+	// Accounts created through single sign-on have no hash at all, and no
+	// password may ever match that.
+	if hash == "" {
+		return false
+	}
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
+}
+
+// PasswordLoginAllowed reports whether the policy lets user sign in with a
+// password.
+func (s *Service) PasswordLoginAllowed(user *store.User) bool {
+	return s.Policy.PasswordLogin != PasswordLoginAdmin || user.Role == store.RoleAdmin
 }
 
 func (s *Service) IssueToken(user *store.User) (string, error) {

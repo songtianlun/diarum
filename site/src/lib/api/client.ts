@@ -166,7 +166,7 @@ function shouldHandleUnauthorized(input: RequestInfo | URL): boolean {
     const url = getRequestUrl(input);
     if (!url || url.origin !== window.location.origin) return false;
     if (!url.pathname.startsWith('/api/v1/')) return false;
-    return !['/api/v1/auth/login', '/api/v1/auth/register'].includes(url.pathname);
+    return !['/api/v1/auth/login', '/api/v1/auth/register', '/api/v1/auth/oidc/exchange'].includes(url.pathname);
 }
 
 export function installUnauthorizedApiHandler(onUnauthorized: () => void): () => void {
