@@ -61,6 +61,25 @@ export function nextOccurrence(date: string, repeat: DayRepeat, today = getToday
 	return candidate;
 }
 
+/**
+ * Days counted from start to date (both YYYY-MM-DD). This is the one place
+ * include_start is applied: with it the start day is day 1, so every date from
+ * the start on counts one more. Dates before the start are plain differences.
+ */
+export function elapsedDays(start: string, date: string, includeStart: boolean): number {
+	const n = diffDays(start, date);
+	return includeStart && n >= 0 ? n + 1 : n;
+}
+
+/**
+ * Signed offset of a date, such as a milestone, from the day it belongs to,
+ * matching what the day's board showed on that date. The start day itself
+ * stays 0 ("same day").
+ */
+export function offsetDays(start: string, date: string, includeStart: boolean): number {
+	return start === date ? 0 : elapsedDays(start, date, includeStart);
+}
+
 export type DayDirection = 'future' | 'past' | 'today';
 
 export interface DayCount {
@@ -93,7 +112,7 @@ export function countDay(
 	const diff = diffDays(ref, target);
 	if (diff > 0) return { target, days: diff, direction: 'future', ref, ended };
 	if (diff === 0 && !day.include_start) return { target, days: 0, direction: 'today', ref, ended };
-	return { target, days: -diff + (day.include_start ? 1 : 0), direction: 'past', ref, ended };
+	return { target, days: elapsedDays(target, ref, day.include_start), direction: 'past', ref, ended };
 }
 
 /**
@@ -130,6 +149,12 @@ export function spanBetween(a: string, b: string): Span {
 		months += 12;
 	}
 	return { years, months, days };
+}
+
+/** The calendar span of a count, covering the same days as its number: with include_start a past day's start counts too. */
+export function countSpan(count: DayCount, includeStart: boolean): Span {
+	const inclusive = includeStart && count.direction === 'past';
+	return spanBetween(count.target, inclusive ? addDays(count.ref, 1) : count.ref);
 }
 
 /** Days sorted the way a countdown list reads best: upcoming first, nearest on top, then past ones, most recent on top. */

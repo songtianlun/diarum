@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Day, DayTag } from '$lib/api/days';
 	import TagChip from './TagChip.svelte';
-	import { countDay, spanBetween, weekday, formatCount } from '$lib/utils/days';
+	import { countDay, countSpan, weekday, formatCount } from '$lib/utils/days';
 	import { getToday } from '$lib/utils/date';
 	import { t, locale } from '$lib/i18n';
 
@@ -14,7 +14,7 @@
 	let intl = $derived($locale === 'zh' ? 'zh-CN' : 'en-US');
 	let today = getToday();
 	let count = $derived(countDay(day, today));
-	let span = $derived(spanBetween(count.ref, count.target));
+	let span = $derived(countSpan(count, day.include_start));
 	let title = $derived(
 		count.direction === 'future'
 			? $t('days.until', { name: day.name })

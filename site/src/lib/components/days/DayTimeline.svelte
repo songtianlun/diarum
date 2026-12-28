@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Day, Milestone } from '$lib/api/days';
-	import { countDate, diffDays, weekday } from '$lib/utils/days';
+	import { countDate, diffDays, offsetDays, weekday } from '$lib/utils/days';
 	import { t, locale } from '$lib/i18n';
 
 	/**
@@ -20,7 +20,7 @@
 	});
 
 	function offset(date: string): string {
-		const n = diffDays(day.date, date);
+		const n = offsetDays(day.date, date, day.include_start);
 		if (n === 0) return $t('days.milestones.offsetSame');
 		return n > 0
 			? $t('days.milestones.offsetAfter', { n: n.toLocaleString(intl) })
