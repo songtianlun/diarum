@@ -90,11 +90,22 @@ func (s *Store) currentTime() time.Time {
 // state first. forceSnapshot skips autosave coalescing, for deliberate
 // actions such as restoring an older version.
 func (s *Store) saveDiary(owner, date, content, mood, weather string, forceSnapshot bool) (*Diary, bool, error) {
+	return s.saveDiaryIf(owner, date, content, mood, weather, forceSnapshot, nil)
+}
+
+// saveDiaryIf is saveDiary with a check run first in the same transaction;
+// an error from it aborts the save.
+func (s *Store) saveDiaryIf(owner, date, content, mood, weather string, forceSnapshot bool, check func(*sql.Tx) error) (*Diary, bool, error) {
 	limit := s.DiarySnapshotLimit(owner)
 	start, end := dayRange(date)
 	id := ""
 	created := false
 	err := s.Transaction(context.Background(), func(tx *sql.Tx) error {
+		if check != nil {
+			if err := check(tx); err != nil {
+				return err
+			}
+		}
 		existing, err := scanDiary(tx.QueryRow(`SELECT content, created, date, id, mood, owner, updated, weather, tags FROM diaries WHERE date >= ? AND date <= ? AND owner = ? LIMIT 1`, start, end, owner))
 		if err == nil {
 			id = existing.ID

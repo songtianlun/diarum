@@ -973,18 +973,24 @@ func (s *Store) DeleteDiary(id, owner string) error {
 		if err != nil {
 			return err
 		}
-		if err := s.archiveDiary(tx, diary, limit, true); err != nil {
+		if err := s.deleteDiary(tx, diary, limit); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`DELETE FROM diary_images WHERE diary = ?`, id); err != nil {
-			return err
-		}
-		_, err = tx.Exec(`DELETE FROM diaries WHERE id = ? AND owner = ?`, id, owner)
-		if err == nil {
-			s.noteDiaryWrite(owner)
-		}
-		return err
+		s.noteDiaryWrite(owner)
+		return nil
 	})
+}
+
+// deleteDiary archives and removes an entry inside a transaction.
+func (s *Store) deleteDiary(tx *sql.Tx, diary *Diary, limit int) error {
+	if err := s.archiveDiary(tx, diary, limit, true); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM diary_images WHERE diary = ?`, diary.ID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`DELETE FROM diaries WHERE id = ? AND owner = ?`, diary.ID, diary.Owner)
+	return err
 }
 
 func (s *Store) ListDiaries(owner, start, end, order string, limit int) ([]*Diary, error) {
