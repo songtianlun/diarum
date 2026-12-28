@@ -1,6 +1,8 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import type { UploadQueue, UploadState } from './uploadQueue';
-import { openLightboxFor } from '$lib/stores/lightbox';
+import { get } from 'svelte/store';
+import { t } from '$lib/i18n';
+import { openLightboxFor, openMediaDetails } from '$lib/stores/lightbox';
 import { displaySrcSync, resolveDisplaySrc, noteVariantFailed } from '$lib/utils/imageDisplay';
 import { LivePhoto, readLiveMode } from '$lib/utils/livePlayer';
 import type { LiveMode } from '$lib/utils/livePhoto';
@@ -78,6 +80,7 @@ function iconButton(className: string, label: string, path: string): HTMLButtonE
 
 const ICON_EXPAND = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
 const ICON_EDIT = 'M4 20h4L18.5 9.5a2.1 2.1 0 00-3-3L5 17v3zM13.5 6.5l3 3';
+const ICON_INFO = 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 8h.01';
 const ICON_CLOSE = 'M6 6l12 12M18 6L6 18';
 
 function statusLabel(state: UploadState | undefined): string {
@@ -312,7 +315,25 @@ export const ImageExtension = Node.create<ImageOptions>({
 				event.stopPropagation();
 				openLightboxFor(img, editor.view.dom);
 			});
-			tools.append(editButton, zoomButton);
+			// Every place the entry shows the image: its file goes to the trash.
+			const removeFromEntry = (src: string) => {
+				if (editor.isDestroyed || !editor.isEditable) return;
+				const { tr, doc } = editor.state;
+				doc.descendants((child, pos) => {
+					if (child.type.name !== this.name || child.attrs.src !== src) return;
+					const from = tr.mapping.map(pos);
+					tr.delete(from, from + child.nodeSize);
+				});
+				if (tr.docChanged) editor.view.dispatch(tr);
+			};
+			const infoButton = iconButton('image-tool-btn image-info-btn', get(t)('mediaLib.details.open'), ICON_INFO);
+			infoButton.addEventListener('click', (event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				video?.pause();
+				openMediaDetails(video ?? img, editor.view.dom, editor.isEditable ? removeFromEntry : undefined);
+			});
+			tools.append(editButton, infoButton, zoomButton);
 			wrapper.appendChild(tools);
 
 			// Inline URL editor
@@ -468,6 +489,8 @@ export const ImageExtension = Node.create<ImageOptions>({
 
 			const render = (next: typeof node, previous: typeof node | null) => {
 				applyAttrs(next.attrs);
+				// Inline images are part of the entry's text, not of the library.
+				infoButton.style.display = !next.attrs.src || /^(data|blob):/i.test(next.attrs.src) ? 'none' : '';
 				const pendingId = next.attrs['data-uploading'] === 'true' ? next.attrs['data-placeholder-id'] : null;
 				const wasPending = previous?.attrs['data-uploading'] === 'true';
 

@@ -1,4 +1,4 @@
-import { get, writable, type Readable } from 'svelte/store';
+import { derived, get, writable, type Readable } from 'svelte/store';
 import { t, getIntlLocale } from '$lib/i18n';
 import { fetchMediaPage, getMediaFileUrl, type MediaWithDiary } from '$lib/api/media';
 import { variantUrl } from '$lib/utils/imageDisplay';
@@ -65,7 +65,7 @@ export function imageDay(media: Pick<MediaWithDiary, 'date' | 'created'>): strin
 	return localDay(media.created);
 }
 
-function fromMedia(media: MediaWithDiary): GalleryItem {
+export function toGalleryItem(media: MediaWithDiary): GalleryItem {
 	const external = media.kind === 'external' && !!media.url;
 	const src = external ? media.url! : getMediaFileUrl(media);
 	const video = isVideoUrl(external ? src : media.file);
@@ -139,7 +139,7 @@ export function createGalleryFeed<P extends GalleryPage = GalleryPage>(options: 
 			if (current !== generation) return;
 			options.onPage?.(result);
 			const seen = new Set(state.items.map((item) => item.key));
-			const fresh = result.items.map((media) => fromMedia(media)).filter((item) => !seen.has(item.key));
+			const fresh = result.items.map((media) => toGalleryItem(media)).filter((item) => !seen.has(item.key));
 			const items = [...state.items, ...fresh];
 			set({
 				items,
@@ -204,6 +204,14 @@ export function groupByDay(items: GalleryItem[]): DayGroup[] {
 	}
 	return groups;
 }
+
+/** Where a stored image lives: S3 or local disk ('' when unknown). */
+export const storageLabel = derived(t, ($t) => (item: GalleryItem): string => {
+	if (!item.managed) return '';
+	if (item.media.storage === 's3') return $t('mediaLib.library.storageS3');
+	if (item.media.storage === 'local') return $t('mediaLib.library.storageLocal');
+	return '';
+});
 
 export function formatDayLabel(date: string, style: 'long' | 'short' = 'long'): string {
 	const translate = get(t);

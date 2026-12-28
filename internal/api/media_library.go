@@ -125,6 +125,18 @@ func RegisterMediaLibraryRoutes(e *echo.Echo, s *store.Store, authMiddleware ech
 		})
 	})
 
+	// The library's details of one image, by its address in an entry.
+	group.GET("/lookup", func(c echo.Context) error {
+		item, err := s.LookupGalleryItem(auth.CurrentUser(c).ID, c.QueryParam("url"))
+		if err != nil {
+			if store.IsNoRows(err) {
+				return notFound("Media not found")
+			}
+			return serverError("Failed to look up media", err)
+		}
+		return c.JSON(http.StatusOK, item)
+	})
+
 	// The library timeline: images stored by Diarum plus external images
 	// (e.g. Chevereto) entries show, each once, by the image's own date.
 	// Only stored images (kind "media", managed) can be moved to the trash.

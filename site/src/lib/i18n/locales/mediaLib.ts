@@ -41,6 +41,17 @@ export const mediaLibEn = {
 		externalNotSelectable: 'External images cannot be deleted here',
 		openOriginal: 'Open original'
 	},
+	details: {
+		open: 'Image details',
+		loading: 'Loading details…',
+		missing: 'This image is not in the media library. It may have been moved to the trash.',
+		error: "Couldn't load the details",
+		delete: 'Delete image',
+		remove: 'Remove from entry',
+		confirmDelete: 'Remove from this entry and move the image to the trash?',
+		confirmDeleteUsed: 'Used in {count} entries. Remove from this entry and move the image to the trash?',
+		confirmRemove: 'Remove this image from the entry?'
+	},
 	trash: {
 		title: 'Trash',
 		entry: 'Trash',
@@ -229,6 +240,17 @@ export const mediaLibZh: typeof mediaLibEn = {
 		externalHint: '这张图片托管在其他地方（例如 Chevereto），Diarum 不保存它，请到其托管处删除。',
 		externalNotSelectable: '外链图片无法在这里删除',
 		openOriginal: '打开原图'
+	},
+	details: {
+		open: '图片详情',
+		loading: '正在加载详情…',
+		missing: '图库中没有这张图片，可能已被移入回收站。',
+		error: '无法加载图片详情',
+		delete: '删除图片',
+		remove: '从正文移除',
+		confirmDelete: '从正文移除，并将图片移入回收站？',
+		confirmDeleteUsed: '共有 {count} 篇日记用到这张图片，仍要从正文移除并移入回收站？',
+		confirmRemove: '从正文移除这张图片？'
 	},
 	trash: {
 		title: '回收站',

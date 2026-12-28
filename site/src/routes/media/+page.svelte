@@ -2,18 +2,19 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { isAuthenticated } from '$lib/api/client';
-	import { t, getIntlLocale } from '$lib/i18n';
+	import { t } from '$lib/i18n';
 	import { deleteMediaById, fetchGalleryPage, trashMedia } from '$lib/api/media';
-	import { formatCoordinates, formatTaken } from '$lib/components/map/photos';
 	import Footer from '$lib/components/ui/Footer.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Lightbox from '$lib/components/ui/Lightbox.svelte';
+	import MediaDetails from '$lib/components/media/MediaDetails.svelte';
 	import MediaThumb from '$lib/components/media/MediaThumb.svelte';
 	import {
 		createGalleryFeed,
 		groupByDay,
 		formatDayLabel,
 		inView,
+		storageLabel,
 		type GalleryFeed,
 		type GalleryItem
 	} from '$lib/components/media/galleryFeed';
@@ -130,26 +131,6 @@
 		const remaining = $feed.items.length;
 		if (remaining === 0) closeViewer();
 		else viewerIndex = Math.min(viewerIndex, remaining - 1);
-	}
-
-	/** Where a stored image lives: S3 or local disk ('' when unknown). */
-	function storageLabel(item: GalleryItem): string {
-		if (!item.managed) return '';
-		if (item.media.storage === 's3') return $t('mediaLib.library.storageS3');
-		if (item.media.storage === 'local') return $t('mediaLib.library.storageLocal');
-		return '';
-	}
-
-	function formatTimestamp(value: string | undefined): string {
-		if (!value) return '';
-		const date = new Date(value.replace(' ', 'T'));
-		if (Number.isNaN(date.getTime())) return value;
-		return date.toLocaleString(getIntlLocale(), { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-	}
-
-	function goToDiary(date: string) {
-		closeViewer();
-		goto(`/diary/${date}`);
 	}
 
 	function loadMoreIfIdle() {
@@ -302,9 +283,9 @@
 											<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
 											{$t('mediaLib.library.external')}
 										</span>
-									{:else if storageLabel(item)}
+									{:else if $storageLabel(item)}
 										<span class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/60 text-[10px] font-medium text-white">
-											{storageLabel(item)}
+											{$storageLabel(item)}
 										</span>
 									{/if}
 									{#if item.media.expand?.diary && item.media.expand.diary.length > 0}
@@ -353,69 +334,27 @@
 		onClose={closeViewer}
 		hasInfo
 	>
-		<div slot="info" class="info-panel">
+		<svelte:fragment slot="info">
 			{#if viewerItem}
-				<div class="flex flex-wrap items-start justify-between gap-3">
-					<div class="min-w-0">
-						<div class="font-medium truncate">{viewerItem.title}</div>
-						<div class="text-xs text-white/60 mt-0.5">
-							{#if viewerItem.managed}
-								{#if viewerItem.media.date}{formatDayLabel(viewerItem.date)} · {/if}{$t('mediaLib.library.uploaded', { time: formatTimestamp(viewerItem.media.created) })}{#if storageLabel(viewerItem)} · {storageLabel(viewerItem)}{/if}
-							{:else}
-								{formatDayLabel(viewerItem.date)} · {$t('mediaLib.library.external')}
-							{/if}
-						</div>
-					</div>
-
-					<div class="flex flex-wrap items-center gap-2">
-						{#if !viewerItem.managed}
+				<MediaDetails item={viewerItem} error={actionError} onClose={closeViewer}>
+					{#snippet actions()}
+						{#if viewerItem && !viewerItem.managed}
 							<a class="info-btn" href={viewerItem.src} target="_blank" rel="noopener noreferrer">{$t('mediaLib.library.openOriginal')}</a>
 						{:else if !confirmDelete}
 							<button class="info-btn danger" on:click={() => (confirmDelete = true)}>{$t('mediaLib.library.moveToTrash')}</button>
 						{:else}
 							<span class="text-xs text-red-300">
-								{viewerItem.media.expand?.diary?.length ? $t('mediaLib.library.confirmUsed', { count: viewerItem.media.expand.diary.length }) : $t('mediaLib.library.confirm')}
+								{viewerItem?.media.expand?.diary?.length ? $t('mediaLib.library.confirmUsed', { count: viewerItem.media.expand.diary.length }) : $t('mediaLib.library.confirm')}
 							</span>
 							<button class="info-btn danger solid" disabled={deleting} on:click={() => viewerItem && handleDelete(viewerItem)}>
 								{deleting ? $t('mediaLib.library.moving') : $t('mediaLib.library.moveToTrash')}
 							</button>
 							<button class="info-btn" on:click={() => (confirmDelete = false)}>{$t('mediaLib.library.cancel')}</button>
 						{/if}
-					</div>
-				</div>
-
-				{#if viewerItem.media.expand?.diary && viewerItem.media.expand.diary.length > 0}
-					<div class="flex flex-wrap items-center gap-2 mt-3">
-						<span class="text-xs text-white/60">{$t('mediaLib.library.linkedDiaries')}</span>
-						{#each viewerItem.media.expand.diary as diary}
-							<button class="info-chip" on:click={() => goToDiary(diary.date.split(' ')[0])}>
-								{diary.date?.split(' ')[0]}
-							</button>
-						{/each}
-					</div>
-				{/if}
-
-				{#if viewerItem.media.location}
-					{@const location = viewerItem.media.location}
-					<div class="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3 text-xs text-white/60">
-						<a class="info-chip location" href="/map?photo={encodeURIComponent(viewerItem.media.id ?? '')}" title={$t('photoMap.showOnMap')}>
-							<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" stroke-width="2" /></svg>
-							<span class="tabular-nums">{formatCoordinates(location.lat, location.lng)}</span>
-							<span class="text-white/60">{$t('photoMap.showOnMap')} →</span>
-						</a>
-						{#if location.taken}<span>{$t('photoMap.takenAt', { time: formatTaken(location.taken) })}</span>{/if}
-					</div>
-				{/if}
-
-				{#if !viewerItem.managed}
-					<div class="text-xs text-white/60 mt-2">{$t('mediaLib.library.externalHint')}</div>
-				{/if}
-
-				{#if actionError}
-					<div class="text-xs text-red-300 mt-2">{actionError}</div>
-				{/if}
+					{/snippet}
+				</MediaDetails>
 			{/if}
-		</div>
+		</svelte:fragment>
 	</Lightbox>
 {/if}
 
@@ -492,73 +431,6 @@
 	}
 	.bar-btn.danger:hover:not(:disabled) {
 		background: rgb(190 18 60);
-	}
-
-	.info-panel {
-		max-width: 56rem;
-		margin: 0 auto;
-		padding: 12px 14px;
-		border-radius: 14px;
-		background: rgb(255 255 255 / 0.08);
-		border: 1px solid rgb(255 255 255 / 0.08);
-		backdrop-filter: blur(12px);
-		font-size: 14px;
-	}
-
-	.info-btn {
-		display: inline-flex;
-		align-items: center;
-		padding: 5px 12px;
-		border-radius: 999px;
-		border: 1px solid rgb(255 255 255 / 0.25);
-		background: transparent;
-		color: #fff;
-		font-size: 12px;
-		font-weight: 500;
-		cursor: pointer;
-		transition: background 0.15s ease, border-color 0.15s ease;
-	}
-
-	.info-btn:hover:not(:disabled) {
-		background: rgb(255 255 255 / 0.12);
-	}
-
-	.info-btn:disabled {
-		opacity: 0.6;
-		cursor: default;
-	}
-
-	.info-btn.danger {
-		color: rgb(252 165 165);
-		border-color: rgb(248 113 113 / 0.5);
-	}
-
-	.info-btn.danger.solid {
-		background: rgb(220 38 38);
-		border-color: rgb(220 38 38);
-		color: #fff;
-	}
-
-	.info-chip {
-		padding: 3px 10px;
-		border-radius: 999px;
-		border: 0;
-		background: rgb(255 255 255 / 0.12);
-		color: #fff;
-		font-size: 12px;
-		cursor: pointer;
-		transition: background 0.15s ease;
-	}
-
-	.info-chip.location {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		min-height: 30px;
-	}
-
-	.info-chip:hover {
-		background: rgb(255 255 255 / 0.22);
 	}
 
 	.tile :global(.thumb img) {
