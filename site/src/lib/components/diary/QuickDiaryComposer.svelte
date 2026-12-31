@@ -283,7 +283,7 @@
 		title={$t('quickWrite.fabTitle')}
 		aria-label={$t('quickWrite.fabTitle')}
 		aria-expanded={open}
-		class="fixed right-5 {fabBottomClass} sm:right-7 z-40
+		class="quick-write-fab fixed right-5 {fabBottomClass} sm:right-7 z-40
 			inline-flex items-center gap-2 h-12 px-4 sm:px-5 rounded-full
 			bg-primary text-primary-foreground font-medium text-sm
 			shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30

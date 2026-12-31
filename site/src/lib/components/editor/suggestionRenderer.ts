@@ -79,31 +79,23 @@ function updatePosition() {
 }
 
 function cleanup() {
-	if (state.container) {
-		// Add exit animation class
-		state.container.classList.add('menu-exit');
+	const { component, container } = state;
+	// Reset right away: another menu may open while this one fades out.
+	state.component = null;
+	state.container = null;
+	state.props = null;
+	state.selectedIndex = 0;
+	state.isAbove = false;
 
-		// Wait for animation to complete before removing
-		setTimeout(() => {
-			if (state.component) {
-				unmount(state.component);
-				state.component = null;
-			}
-			state.container?.remove();
-			state.container = null;
-			state.props = null;
-			state.selectedIndex = 0;
-			state.isAbove = false;
-		}, 100); // Match the menuExit animation duration
-	} else {
-		if (state.component) {
-			unmount(state.component);
-			state.component = null;
-		}
-		state.props = null;
-		state.selectedIndex = 0;
-		state.isAbove = false;
+	if (!container) {
+		if (component) unmount(component);
+		return;
 	}
+	container.classList.add('menu-exit');
+	setTimeout(() => {
+		if (component) unmount(component);
+		container.remove();
+	}, 100); // Match the menuExit animation duration
 }
 
 export const suggestionRenderer = {
@@ -198,8 +190,12 @@ export function showCommandMenu(editor: Editor, buttonElement: HTMLElement) {
 	updatePosition();
 
 	// Close menu when clicking outside
+	const container = state.container;
 	const handleClickOutside = (e: MouseEvent) => {
-		if (state.container && !state.container.contains(e.target as Node)) {
+		// Closed some other way: a menu opened since is not ours to close.
+		if (state.container !== container) {
+			document.removeEventListener('click', handleClickOutside);
+		} else if (!container.contains(e.target as Node)) {
 			cleanup();
 			document.removeEventListener('click', handleClickOutside);
 		}
