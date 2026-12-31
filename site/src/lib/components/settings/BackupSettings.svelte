@@ -551,6 +551,7 @@
 										media: job.import_stats.media.imported,
 										conversations: job.import_stats.conversations.imported,
 										days: job.import_stats.days?.imported ?? 0,
+										checkins: job.import_stats.checkins?.imported ?? 0,
 										skipped: job.import_stats.diaries.skipped
 									})}
 								{:else}

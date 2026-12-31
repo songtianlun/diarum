@@ -64,7 +64,7 @@ export const backupEn = {
 	},
 	lastBackupOk: 'Last backup finished {time}.',
 	lastBackupFailed: 'Last backup failed {time}: {error}',
-	lastRestoreOk: 'Restore finished {time}: {diaries} diaries, {media} media files, {conversations} conversations and {days} countdowns added; {skipped} days already had an entry.',
+	lastRestoreOk: 'Restore finished {time}: {diaries} diaries, {media} media files, {conversations} conversations, {days} countdowns and {checkins} check-ins added; {skipped} days already had an entry.',
 	lastRestoreFailed: 'Restore failed {time}: {error}',
 	status: {
 		success: 'Complete',
@@ -82,7 +82,7 @@ export const backupEn = {
 	download: 'Download',
 	restore: 'Restore',
 	delete: 'Delete',
-	confirmRestore: 'Restore this backup? Only missing data is added: days that already have an entry are skipped and nothing is overwritten. AI conversations in the backup are added as new copies; countdowns already present are skipped.',
+	confirmRestore: 'Restore this backup? Only missing data is added: days that already have an entry are skipped and nothing is overwritten. AI conversations in the backup are added as new copies; countdowns and check-ins already present are skipped.',
 	confirmDelete: 'Delete this backup and its log from the bucket? This cannot be undone.',
 	confirm: 'Confirm',
 	cancel: 'Cancel',
@@ -155,7 +155,7 @@ export const backupZh: typeof backupEn = {
 	},
 	lastBackupOk: '上次备份于 {time} 完成。',
 	lastBackupFailed: '上次备份于 {time} 失败：{error}',
-	lastRestoreOk: '恢复于 {time} 完成：新增 {diaries} 篇日记、{media} 个媒体文件、{conversations} 个对话、{days} 个倒数日；{skipped} 天已有日记被跳过。',
+	lastRestoreOk: '恢复于 {time} 完成：新增 {diaries} 篇日记、{media} 个媒体文件、{conversations} 个对话、{days} 个倒数日、{checkins} 个打卡；{skipped} 天已有日记被跳过。',
 	lastRestoreFailed: '恢复于 {time} 失败：{error}',
 	status: {
 		success: '完成',

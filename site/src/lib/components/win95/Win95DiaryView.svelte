@@ -24,6 +24,7 @@
 	import TiptapEditor from '$lib/components/editor/TiptapEditor.svelte';
 	import DiaryShareModal from '$lib/components/share/DiaryShareModal.svelte';
 	import DiaryHistoryModal from '$lib/components/diary/DiaryHistoryModal.svelte';
+	import CheckinSheet from '$lib/components/checkin/CheckinSheet.svelte';
 	import QuickDiaryComposer from '$lib/components/diary/QuickDiaryComposer.svelte';
 	import Win95Icon from './Win95Icon.svelte';
 	import Win95Tree from './Win95Tree.svelte';
@@ -76,6 +77,7 @@
 	let cacheReady = false;
 	let previousDate = '';
 	let date = getToday();
+	let showCheckin = false;
 	let onThisDay: OnThisDayEntry[] = [];
 	let onThisDayFor = '';
 
@@ -379,6 +381,7 @@
 					disabled: !currentDateIsDirty,
 					action: handleManualSave
 				},
+				{ label: `${$t('checkin.action')}...`, action: () => (showCheckin = true) },
 				{ label: $t('win95.fileShare'), action: shareFromMenu },
 				{ label: $t('win95.fileHistory'), action: openHistory },
 				{ sep: true },
@@ -947,6 +950,10 @@
 	visualStyle="win95"
 	onClose={() => (showShareModal = false)}
 />
+
+{#if showCheckin}
+	<CheckinSheet {date} onclose={() => (showCheckin = false)} onsaved={() => (showCheckin = false)} />
+{/if}
 
 <QuickDiaryComposer onAppended={handleQuickAppended} fabBottomClass="bottom-12 sm:bottom-12" />
 

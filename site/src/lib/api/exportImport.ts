@@ -9,6 +9,7 @@ export interface ExportOptions {
 	include_media: boolean;
 	include_conversations: boolean;
 	include_days: boolean;
+	include_checkins: boolean;
 }
 
 // Export count detail for each data type
@@ -34,6 +35,7 @@ export interface ExportStats {
 	conversations: ExportCountDetail;
 	/** Countdowns and anniversaries; absent from servers that predate them. */
 	days?: ExportCountDetail;
+	checkins?: ExportCountDetail;
 	messages: number;
 	failed_items?: ExportFailedItem[];
 }
@@ -50,6 +52,7 @@ export interface ImportStats {
 	media: ImportCounters;
 	conversations: ImportCounters;
 	days?: ImportCounters;
+	checkins?: ImportCounters;
 }
 
 /**
@@ -63,7 +66,8 @@ export async function exportDiaries(options?: ExportOptions): Promise<ExportStat
 		include_diaries: true,
 		include_media: true,
 		include_conversations: true,
-		include_days: true
+		include_days: true,
+		include_checkins: true
 	};
 
 	const response = await fetch('/api/v1/export', {

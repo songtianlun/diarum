@@ -1,11 +1,35 @@
+import type { CheckinPoint } from '$lib/api/checkins';
 import type { PhotoPoint } from '$lib/api/photoMap';
 import { localDay } from '$lib/components/media/galleryFeed';
 import { getIntlLocale } from '$lib/i18n';
 import { variantUrl } from '$lib/utils/imageDisplay';
 import { getMediaLiveUrl, getMediaUrl } from '$lib/utils/uploadImage';
 
+/** A check-in made by hand, ready to show. */
+export interface MapCheckin {
+	kind: 'checkin';
+	id: string;
+	lat: number;
+	lng: number;
+	day: string;
+	/** Local time ("2024-05-01 10:20:30"). */
+	time: string;
+	name: string;
+	note: string;
+}
+
+/** Anything on the map: every located photo is a check-in too. */
+export type MapSpot = MapPhoto | MapCheckin;
+
+export function toMapSpot(point: CheckinPoint): MapSpot {
+	if (point.photo) return toMapPhoto(point.photo);
+	const { id, lat, lng, date, time, name, note } = point;
+	return { kind: 'checkin', id, lat, lng, day: date, time, name, note };
+}
+
 /** A located photo, ready to show. */
 export interface MapPhoto {
+	kind: 'photo';
 	id: string;
 	lat: number;
 	lng: number;
@@ -27,6 +51,7 @@ export function toMapPhoto(point: PhotoPoint): MapPhoto {
 	const media = { ...point, owner: '' };
 	const src = getMediaUrl(media);
 	return {
+		kind: 'photo',
 		id: point.id,
 		lat: point.lat,
 		lng: point.lng,
@@ -62,8 +87,13 @@ export function formatTaken(taken: string): string {
 	return date.toLocaleString(getIntlLocale(), { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-/** The first and last day of photos, in any order. */
-export function daySpan(photos: MapPhoto[]): { from: string; to: string } | null {
+/** "10:20" */
+export function formatClock(time: string): string {
+	return time.slice(11, 16);
+}
+
+/** The first and last day of spots, in any order. */
+export function daySpan(photos: { day: string }[]): { from: string; to: string } | null {
 	if (photos.length === 0) return null;
 	let from = photos[0].day;
 	let to = from;

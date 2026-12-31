@@ -38,6 +38,33 @@ export function baseMap(id: string | null | undefined): BaseMap {
 	return BASE_MAPS.find((map) => map.id === id) ?? BASE_MAPS[0];
 }
 
+const BASE_KEY = 'photoMapBase';
+
+/** The base map in use on this device, and whether the person picked it. */
+export function storedBase(): { id: BaseMapId; chosen: boolean } {
+	try {
+		const stored = localStorage.getItem(BASE_KEY);
+		const { id } = baseMap(stored);
+		return { id, chosen: id === stored };
+	} catch {
+		// Storage may be blocked.
+		return { id: BASE_MAPS[0].id, chosen: false };
+	}
+}
+
+export function storeBase(id: BaseMapId) {
+	try {
+		localStorage.setItem(BASE_KEY, id);
+	} catch {
+		// The choice then lasts for this visit.
+	}
+}
+
+/** The base map to move on to when one does not load, if any is left. */
+export function nextBase(id: BaseMapId): BaseMapId | undefined {
+	return BASE_MAPS[BASE_MAPS.findIndex((candidate) => candidate.id === id) + 1]?.id;
+}
+
 const { sin, cos, sqrt, abs, PI } = Math;
 const EARTH_RADIUS = 6378245;
 const ECCENTRICITY = 0.006693421622965943;

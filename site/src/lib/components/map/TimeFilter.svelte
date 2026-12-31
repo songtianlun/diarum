@@ -10,10 +10,10 @@
 		count,
 		onchange
 	}: {
-		/** The day of every photo, whether shown or not. */
+		/** The day of every check-in, whether shown or not. */
 		days: string[];
 		range: TimeRange;
-		/** How many photos the range leaves on the map. */
+		/** How many check-ins the range leaves on the map. */
 		count: number;
 		/** `done` is false while a handle is still being dragged. */
 		onchange: (range: TimeRange, done: boolean) => void;
@@ -134,7 +134,7 @@
 			<span class="truncate">{label}</span>
 			<svg class="w-3.5 h-3.5 shrink-0 text-muted-foreground transition-transform duration-200 {showDates ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 9l6 6 6-6" /></svg>
 		</button>
-		<span class="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums" aria-live="polite">{$t(count === 1 ? 'photoMap.photoCountOne' : 'photoMap.photoCount', { count })}</span>
+		<span class="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums" aria-live="polite">{$t(count === 1 ? 'photoMap.spotCountOne' : 'photoMap.spotCount', { count })}</span>
 	</div>
 
 	{#if showDates}

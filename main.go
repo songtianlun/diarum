@@ -231,6 +231,7 @@ func run(args []string, stdout io.Writer) error {
 	api.RegisterSyncRoutes(e, appStore, authMiddleware, onDiaryChanged)
 	api.RegisterMediaRoutes(e, appStore, authMiddleware)
 	api.RegisterDayRoutes(e, appStore, authMiddleware)
+	api.RegisterCheckinRoutes(e, appStore, authMiddleware)
 	holidayService := holidays.NewService(appStore)
 	holidayService.StartScheduler(context.Background())
 	api.RegisterHolidayRoutes(e, holidayService, authMiddleware)
