@@ -26,6 +26,8 @@ type Options struct {
 	// IncludeDays exports every day with its milestones. Days are not tied
 	// to the date range: a countdown belongs to no particular period.
 	IncludeDays bool
+	// IncludeCheckins exports check-ins made by hand, matched by their date.
+	IncludeCheckins bool
 	// TempDir holds media downloaded from remote storage while it is copied
 	// into the archive. Empty means the system temp directory.
 	TempDir string
@@ -42,6 +44,7 @@ func AllTime(now time.Time) Options {
 		IncludeMedia:         true,
 		IncludeConversations: true,
 		IncludeDays:          true,
+		IncludeCheckins:      true,
 	}
 }
 
@@ -181,6 +184,10 @@ func (e *exporter) writeManifest(conversations []*store.Conversation) ([]Media, 
 	if err := e.writeDays(out, tagNames); err != nil {
 		return nil, err
 	}
+	out.raw(`],"checkins":[`)
+	if err := e.writeCheckins(out); err != nil {
+		return nil, err
+	}
 
 	out.raw(`]}`)
 	if err := out.flush(); err != nil {
@@ -243,6 +250,31 @@ func (e *exporter) writeDays(out *jsonStream, tagNames map[string]string) error 
 			return err
 		}
 		e.stats.Days.ActualExported++
+	}
+	return nil
+}
+
+func (e *exporter) writeCheckins(out *jsonStream) error {
+	checkins, err := e.s.ListCheckins(e.userID, "", "")
+	if err != nil {
+		if e.opts.IncludeCheckins {
+			e.fail("checkins", "", err)
+		}
+		return nil
+	}
+	e.stats.Checkins.TotalInSystem = len(checkins)
+	if !e.opts.IncludeCheckins {
+		return nil
+	}
+	for _, c := range checkins {
+		if !InRange(c.Date, e.opts.Start, e.opts.End) {
+			continue
+		}
+		e.stats.Checkins.ShouldExport++
+		if err := out.elem(Checkin{ID: c.ID, Lat: c.Lat, Lng: c.Lng, Time: c.Time, Name: c.Name, Note: c.Note}); err != nil {
+			return err
+		}
+		e.stats.Checkins.ActualExported++
 	}
 	return nil
 }

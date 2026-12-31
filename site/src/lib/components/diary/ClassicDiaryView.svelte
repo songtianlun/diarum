@@ -7,6 +7,7 @@
 	import EntryNav from '$lib/components/ui/EntryNav.svelte';
 	import MiniDatePicker from '$lib/components/ui/MiniDatePicker.svelte';
 	import OnThisDayHint from '$lib/components/memory/OnThisDayHint.svelte';
+	import DayCheckins from '$lib/components/checkin/DayCheckins.svelte';
 	import Footer from '$lib/components/ui/Footer.svelte';
 	import DiaryShareModal from '$lib/components/share/DiaryShareModal.svelte';
 	import DiaryHistoryModal from '$lib/components/diary/DiaryHistoryModal.svelte';
@@ -284,6 +285,7 @@
 					</div>
 				{:else}
 					<OnThisDayHint {date} />
+					<DayCheckins {date} />
 					<div class="bg-card rounded-xl shadow-sm border border-border/50 overflow-hidden animate-fade-in">
 						<TiptapEditor
 							{content}

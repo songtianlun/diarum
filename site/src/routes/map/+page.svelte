@@ -3,7 +3,8 @@
 	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { isAuthenticated } from '$lib/api/client';
-	import { fetchPhotoMap, fetchPhotoMapStatus, scanPhotoLocations, type PhotoMapStatus } from '$lib/api/photoMap';
+	import { listCheckins, type CheckinPoint } from '$lib/api/checkins';
+	import { fetchPhotoMapStatus, scanPhotoLocations, type PhotoMapStatus } from '$lib/api/photoMap';
 	import { t } from '$lib/i18n';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Lightbox from '$lib/components/ui/Lightbox.svelte';
@@ -11,18 +12,20 @@
 	import TimeFilter from '$lib/components/map/TimeFilter.svelte';
 	import PlacePanel from '$lib/components/map/PlacePanel.svelte';
 	import PhotoDetails from '$lib/components/map/PhotoDetails.svelte';
-	import { BASE_MAPS, baseMap, type BaseMapId } from '$lib/components/map/tiles';
+	import CheckinCard from '$lib/components/checkin/CheckinCard.svelte';
+	import CheckinSheet from '$lib/components/checkin/CheckinSheet.svelte';
+	import { BASE_MAPS, nextBase, storeBase, storedBase, type BaseMapId } from '$lib/components/map/tiles';
 	import { ALL_TIME, inRange, type TimeRange } from '$lib/components/map/timeline';
-	import { toMapPhoto, type MapPhoto } from '$lib/components/map/photos';
+	import { toMapSpot, type MapCheckin, type MapPhoto, type MapSpot } from '$lib/components/map/photos';
 
-	const BASE_KEY = 'photoMapBase';
 	/** View and time range, to come back to from a diary entry. */
 	const VIEW_KEY = 'photoMapView';
 	const POLL_MS = 2500;
-	/** How close the map opens on a photo linked to from the library. */
+	/** How close the map opens on a photo or check-in it was linked to with. */
 	const FOCUS_ZOOM = 16;
 
-	let photos = $state.raw<MapPhoto[]>([]);
+	/** Check-ins and located photos, newest first. */
+	let spots = $state.raw<MapSpot[]>([]);
 	let status = $state.raw<PhotoMapStatus | null>(null);
 	let phase = $state<'loading' | 'ready' | 'error'>('loading');
 	let error = $state('');
@@ -30,11 +33,17 @@
 	let range = $state.raw<TimeRange>(ALL_TIME);
 	let base = $state<BaseMapId>('osm');
 	let initialView = $state.raw<MapView | null>(null);
-	let view: MapView | null = null;
+	let view = $state.raw<MapView | null>(null);
 
 	let map = $state<PhotoMap | undefined>();
 	let filterHeight = $state(0);
-	let place = $state.raw<MapPhoto[] | null>(null);
+	let place = $state.raw<MapSpot[] | null>(null);
+	/** The check-in shown in detail. */
+	let opened = $state.raw<MapCheckin | null>(null);
+	/** Checking in (null), or changing a check-in. */
+	let sheet = $state.raw<{ checkin: MapCheckin | null } | null>(null);
+	let toast = $state('');
+	let toastTimer: ReturnType<typeof setTimeout> | undefined;
 	let focused = $state<string | null>(null);
 	let viewer = $state<{ photos: MapPhoto[]; index: number } | null>(null);
 	let menu = $state<'base' | 'status' | null>(null);
@@ -43,8 +52,8 @@
 	let baseChosen = false;
 	let scanError = $state('');
 
-	const shown = $derived(photos.filter((photo) => inRange(photo.day, range)));
-	const days = $derived(photos.map((photo) => photo.day));
+	const shown = $derived(spots.filter((spot) => inRange(spot.day, range)));
+	const days = $derived(spots.map((spot) => spot.day));
 	const scanning = $derived(!!status?.running);
 	const viewerPhoto = $derived(viewer ? viewer.photos[viewer.index] : undefined);
 
@@ -57,10 +66,8 @@
 	}
 
 	function restore() {
+		({ id: base, chosen: baseChosen } = storedBase());
 		try {
-			const stored = localStorage.getItem(BASE_KEY);
-			base = baseMap(stored).id;
-			baseChosen = base === stored;
 			const saved = JSON.parse(sessionStorage.getItem(VIEW_KEY) ?? 'null');
 			if ([saved?.view?.lat, saved?.view?.lng, saved?.view?.zoom].every(Number.isFinite)) initialView = saved.view;
 			if (typeof saved?.range?.from === 'string' && typeof saved?.range?.to === 'string') range = saved.range;
@@ -71,9 +78,9 @@
 
 	async function load() {
 		try {
-			const result = await fetchPhotoMap();
-			photos = result.points.map(toMapPhoto);
-			status = result.status;
+			const [points, current] = await Promise.all([listCheckins(), fetchPhotoMapStatus()]);
+			spots = points.map(toMapSpot);
+			status = current;
 			if (phase !== 'ready') focusLinked();
 			phase = 'ready';
 		} catch (reason) {
@@ -84,15 +91,30 @@
 		}
 	}
 
-	/** /map?photo=<id>, as linked from the library, opens on that photo. */
+	/**
+	 * Links from elsewhere: /map?photo=<id> (library) and ?checkin=<id> open
+	 * on that spot, ?day=<date> (diary) on everything of that day.
+	 */
 	function focusLinked() {
-		const id = page.url.searchParams.get('photo');
-		const photo = id && photos.find((candidate) => candidate.id === id);
-		if (!photo) return;
-		initialView = { lat: photo.lat, lng: photo.lng, zoom: FOCUS_ZOOM };
-		// The link may lead outside the time range used last.
-		if (!inRange(photo.day, range)) range = ALL_TIME;
-		focused = photo.id;
+		const params = page.url.searchParams;
+		const day = params.get('day');
+		if (day && /^\d{4}-\d\d-\d\d$/.test(day)) {
+			range = { from: day, to: day };
+			initialView = null;
+			return;
+		}
+		const id = params.get('photo') ?? params.get('checkin');
+		const spot = id && spots.find((candidate) => candidate.id === id);
+		if (!spot) return;
+		initialView = { lat: spot.lat, lng: spot.lng, zoom: FOCUS_ZOOM };
+		reveal(spot);
+	}
+
+	function reveal(spot: MapSpot) {
+		// It may be outside the time range used last.
+		if (!inRange(spot.day, range)) range = ALL_TIME;
+		focused = spot.id;
+		if (spot.kind === 'checkin') opened = spot;
 	}
 
 	async function poll() {
@@ -123,6 +145,7 @@
 	function changeRange(next: TimeRange, done: boolean) {
 		range = next;
 		place = null;
+		opened = null;
 		focused = null;
 		if (!done) return;
 		remember();
@@ -132,20 +155,50 @@
 		});
 	}
 
-	function select(group: MapPhoto[]) {
+	function select(group: MapSpot[]) {
+		const [first] = group;
 		menu = null;
-		focused = group[0].id;
-		if (group.length === 1) {
-			place = null;
-			viewer = { photos: group, index: 0 };
-		} else {
-			place = group;
+		opened = null;
+		focused = first.id;
+		place = group.length > 1 ? group : null;
+		if (place) return;
+		if (first.kind === 'checkin') opened = first;
+		else viewer = { photos: [first], index: 0 };
+	}
+
+	/** Back to the group the check-in was picked from, if any. */
+	function closeCheckin() {
+		opened = null;
+		if (!place) focused = null;
+	}
+
+	async function onSaved(saved: CheckinPoint) {
+		const isNew = !sheet?.checkin;
+		sheet = null;
+		place = null;
+		const spot = toMapSpot(saved);
+		// Shown right away, wherever it now belongs in the order.
+		spots = [spot, ...spots.filter((candidate) => candidate.id !== spot.id)].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+		reveal(spot);
+		map?.show(spot);
+		if (isNew) {
+			toast = $t('checkin.saved');
+			clearTimeout(toastTimer);
+			toastTimer = setTimeout(() => (toast = ''), 2500);
 		}
+		await load();
+	}
+
+	function onDeleted() {
+		const id = opened?.id;
+		spots = spots.filter((spot) => spot.id !== id);
+		dismiss();
 	}
 
 	function dismiss() {
 		menu = null;
 		place = null;
+		opened = null;
 		focused = null;
 	}
 
@@ -165,17 +218,13 @@
 		baseChosen = true;
 		menu = null;
 		tilesFailing = false;
-		try {
-			localStorage.setItem(BASE_KEY, id);
-		} catch {
-			// The choice then lasts for this visit.
-		}
+		storeBase(id);
 	}
 
 	/** Some networks cannot reach a map service: move on to the next by itself, once. */
 	function onTiles(failing: boolean) {
-		const next = BASE_MAPS[BASE_MAPS.findIndex((candidate) => candidate.id === base) + 1];
-		if (failing && !baseChosen && next) base = next.id;
+		const next = nextBase(base);
+		if (failing && !baseChosen && next) base = next;
 		else tilesFailing = failing;
 	}
 
@@ -183,12 +232,13 @@
 		view = next;
 		remember();
 		// The link has done its job; reloading should keep the current view.
-		if (page.url.searchParams.has('photo')) replaceState('/map', page.state);
+		if (page.url.search) replaceState('/map', page.state);
 	}
 
 	function onKeydown(event: KeyboardEvent) {
-		if (event.key !== 'Escape' || viewer) return;
+		if (event.key !== 'Escape' || viewer || sheet) return;
 		if (menu) menu = null;
+		else if (opened) closeCheckin();
 		else if (place) dismiss();
 	}
 
@@ -200,7 +250,10 @@
 		restore();
 		void load();
 		const timer = setInterval(poll, POLL_MS);
-		return () => clearInterval(timer);
+		return () => {
+			clearInterval(timer);
+			clearTimeout(toastTimer);
+		};
 	});
 </script>
 
@@ -235,7 +288,7 @@
 		{:else}
 			<PhotoMap
 				bind:this={map}
-				photos={shown}
+				spots={shown}
 				{base}
 				{initialView}
 				selected={focused}
@@ -251,6 +304,7 @@
 				{#if scanning && status}
 					<div class="notice" role="status"><span class="spinner"></span>{$t('photoMap.scanning', { done: status.total - status.pending, total: status.total })}</div>
 				{/if}
+				{#if toast}<div class="notice" role="status">{toast}</div>{/if}
 				{#if tilesFailing}
 					<button type="button" class="notice pointer-events-auto" onclick={() => (menu = 'base')}>{$t('photoMap.baseMapFailed')}</button>
 				{/if}
@@ -310,7 +364,7 @@
 				</div>
 			{/if}
 
-			{#if photos.length === 0}
+			{#if spots.length === 0}
 				<div class="absolute inset-0 z-10 flex items-center justify-center p-6 pointer-events-none">
 					<div class="empty pointer-events-auto">
 						<svg class="mx-auto w-10 h-10 text-muted-foreground/60" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" stroke-width="1.5" /></svg>
@@ -329,14 +383,27 @@
 				</div>
 			{/if}
 
-			{#if place}
+			<button type="button" class="checkin-button" style="--above: {spots.length ? filterHeight : 0}px" onclick={() => (sheet = { checkin: null })}>
+				<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10.2l2.2 2.2L15 8.4" /></svg>
+				{$t('checkin.action')}
+			</button>
+
+			{#if opened}
+				<div class="panel-slot fitted">
+					<CheckinCard checkin={opened} onopen={(day) => goto(`/diary/${day}`)} onedit={() => (sheet = { checkin: opened })} ondeleted={onDeleted} onclose={closeCheckin} />
+				</div>
+			{:else if place}
 				<div class="panel-slot">
-					<PlacePanel photos={place} canZoom={map?.canSeparate(place) ?? false} onopen={(index) => place && (viewer = { photos: place, index })} onzoom={zoomToPlace} onclose={dismiss} />
+					<PlacePanel spots={place} canZoom={map?.canSeparate(place) ?? false} onopen={(photos, index) => (viewer = { photos, index })} oncheckin={(checkin) => (opened = checkin)} onzoom={zoomToPlace} onclose={dismiss} />
 				</div>
 			{/if}
 		{/if}
 	</main>
 </div>
+
+{#if sheet}
+	<CheckinSheet checkin={sheet.checkin} view={view ?? initialView} onclose={() => (sheet = null)} onsaved={onSaved} />
+{/if}
 
 {#if viewer}
 	<Lightbox
@@ -533,6 +600,47 @@
 		left: 10px;
 	}
 
+	.checkin-button {
+		position: absolute;
+		z-index: 11;
+		right: 14px;
+		bottom: calc(max(10px, env(safe-area-inset-bottom)) + var(--above) + 12px);
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		height: 48px;
+		padding: 0 20px 0 16px;
+		border-radius: 999px;
+		background: linear-gradient(135deg, hsl(24 78% 56%), hsl(14 70% 47%));
+		color: #fff;
+		font-size: 15px;
+		font-weight: 600;
+		box-shadow: 0 6px 20px hsl(16 70% 35% / 0.4);
+		transition: transform 0.15s ease;
+	}
+
+	.checkin-button:active {
+		transform: scale(0.96);
+	}
+
+	.checkin-button:focus-visible {
+		outline: 3px solid hsl(var(--ring));
+		outline-offset: 2px;
+	}
+
+	.checkin-button svg {
+		width: 21px;
+		height: 21px;
+	}
+
+	/* Beside the time filter once there is room. */
+	@media (min-width: 960px) {
+		.checkin-button {
+			right: 20px;
+			bottom: 40px;
+		}
+	}
+
 	.panel-slot {
 		position: absolute;
 		z-index: 20;
@@ -542,6 +650,11 @@
 		display: flex;
 		flex-direction: column;
 		height: min(56%, 480px);
+	}
+
+	.panel-slot.fitted {
+		height: auto;
+		max-height: 70%;
 	}
 
 	.panel-slot > :global(.panel) {
@@ -567,6 +680,10 @@
 			width: 330px;
 			height: auto;
 			max-height: calc(100% - 210px);
+		}
+
+		.panel-slot.fitted {
+			max-height: calc(100% - 24px);
 		}
 
 		.panel-slot > :global(.panel) {

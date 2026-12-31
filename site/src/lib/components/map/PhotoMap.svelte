@@ -4,8 +4,10 @@
 	import Supercluster from 'supercluster';
 	import 'leaflet/dist/leaflet.css';
 	import { getIntlLocale, t } from '$lib/i18n';
+	import './base.css';
+	import { mountBase } from './baseLayer';
 	import { baseMap, gcj02ToWgs84, wgs84ToGcj02, type BaseMapId } from './tiles';
-	import { formatDay, type MapPhoto } from './photos';
+	import { formatDay, type MapSpot } from './photos';
 
 	/** A map section; its center is in WGS84 whatever the base map uses. */
 	export interface MapView {
@@ -15,7 +17,7 @@
 	}
 
 	let {
-		photos,
+		spots: photos,
 		base,
 		selected = null,
 		initialView = null,
@@ -26,7 +28,7 @@
 		ontileerror
 	}: {
 		/** Newest first; the first photo of a group is its cover. */
-		photos: MapPhoto[];
+		spots: MapSpot[];
 		base: BaseMapId;
 		/** A photo whose pin, or the group it is in, stands out. */
 		selected?: string | null;
@@ -34,7 +36,7 @@
 		/** Pixels covered by controls floating over the map. */
 		inset: { top: number; bottom: number; right: number };
 		/** A photo, or a group of photos too close to tell apart, was picked. */
-		onselect: (photos: MapPhoto[]) => void;
+		onselect: (photos: MapSpot[]) => void;
 		onmove?: (view: MapView) => void;
 		ontap?: () => void;
 		/** No tile of the base map could be loaded (true), or one was (false). */
@@ -45,8 +47,6 @@
 	type Cover = { cover: number };
 
 	const MAX_ZOOM = 18;
-	/** Base maps that are blocked rarely fail outright; they just stay silent. */
-	const TILE_PATIENCE_MS = 8000;
 
 	let container: HTMLDivElement;
 	let L: typeof Leaflet | undefined;
@@ -55,7 +55,7 @@
 	let index: Supercluster<Point, Cover> | undefined;
 	// Markers on the map by cover photo, so that moving or filtering reuses
 	// them instead of flashing every picture.
-	const markers = new Map<string, { marker: Leaflet.Marker; element: HTMLElement; count: number; pick: () => void; members: () => MapPhoto[] }>();
+	const markers = new Map<string, { marker: Leaflet.Marker; element: HTMLElement; count: number; pick: () => void; members: () => MapSpot[] }>();
 
 	const source = $derived(baseMap(base));
 
@@ -82,8 +82,23 @@
 		);
 	}
 
-	function createElement(photo: MapPhoto): HTMLElement {
+	function createElement(photo: MapSpot): HTMLElement {
 		const element = document.createElement('div');
+		if (photo.kind === 'checkin') {
+			element.className = 'photo-pin checkin-pin';
+			const drop = document.createElement('span');
+			drop.className = 'checkin-pin-drop';
+			drop.innerHTML =
+				'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12.5l4 4 8-9" /></svg>';
+			element.append(drop);
+			if (photo.name) {
+				const label = document.createElement('span');
+				label.className = 'checkin-pin-name';
+				label.textContent = photo.name;
+				element.append(label);
+			}
+			return element;
+		}
 		element.className = 'photo-pin';
 		const img = document.createElement('img');
 		img.alt = '';
@@ -115,6 +130,12 @@
 			badge.textContent = count > 999 ? '999+' : count.toLocaleString(getIntlLocale());
 		}
 		element.classList.toggle('stacked', count > 1);
+	}
+
+	function pinLabel(cover: MapSpot, count: number): string {
+		const date = formatDay(cover.day);
+		if (count > 1) return $t('photoMap.pinMany', { count, date });
+		return cover.kind === 'checkin' ? $t('photoMap.pinCheckin', { name: cover.name, date }) : $t('photoMap.pinOne', { date });
 	}
 
 	/** Shows the groups in (and just outside) view, touching only what changed. */
@@ -169,7 +190,7 @@
 				setCount(entry.element, count);
 				entry.marker
 					.getElement()
-					?.setAttribute('aria-label', count > 1 ? $t('photoMap.pinMany', { count, date: formatDay(cover.day) }) : $t('photoMap.pinOne', { date: formatDay(cover.day) }));
+					?.setAttribute('aria-label', pinLabel(cover, count));
 			}
 		}
 		for (const [id, entry] of markers) {
@@ -187,7 +208,7 @@
 	}
 
 	/** Moves the map so that the given photos (all by default) are in view. */
-	export function fit(target: MapPhoto[] = photos, animate = true) {
+	export function fit(target: MapSpot[] = photos, animate = true) {
 		if (!map || !L || target.length === 0) return;
 		map.fitBounds(L.latLngBounds(target.map(place)), {
 			paddingTopLeft: [44, inset.top + 72],
@@ -195,6 +216,11 @@
 			maxZoom: target === photos ? 14 : MAX_ZOOM,
 			animate
 		});
+	}
+
+	/** Brings one spot to the middle, close enough to make it out. */
+	export function show(spot: MapSpot) {
+		map?.setView(place(spot), Math.max(map.getZoom(), 15));
 	}
 
 	/** Whether any photo is in view right now. */
@@ -205,7 +231,7 @@
 	}
 
 	/** Whether zooming in would tell the given photos apart. */
-	export function canSeparate(target: MapPhoto[]): boolean {
+	export function canSeparate(target: MapSpot[]): boolean {
 		if (!map || !L || target.length < 2 || map.getZoom() >= MAX_ZOOM) return false;
 		const bounds = L.latLngBounds(target.map(place));
 		const size = map.project(bounds.getSouthEast(), MAX_ZOOM).subtract(map.project(bounds.getNorthWest(), MAX_ZOOM));
@@ -270,32 +296,10 @@
 			map.setView(shifted ? wgs84ToGcj02(lat, lng) : gcj02ToWgs84(lat, lng), map.getZoom(), { animate: false });
 		}
 		drawnIn = shifted;
-		let loaded = false;
-		let reported = false;
-		let errors = 0;
-		const fail = () => {
-			if (loaded || reported) return;
-			reported = true;
-			ontileerror?.(true);
-		};
-		const layer = L.tileLayer(source.url, {
-			subdomains: source.subdomains,
-			maxZoom: MAX_ZOOM,
-			maxNativeZoom: source.maxZoom,
-			attribution: source.attribution
-		});
-		layer.on('tileload', () => {
-			if (!loaded) ontileerror?.(false);
-			loaded = true;
-		});
-		layer.on('tileerror', () => {
-			if (++errors >= 4) fail();
-		});
-		const patience = setTimeout(fail, TILE_PATIENCE_MS);
-		layer.addTo(map);
+		const mounted = mountBase(L, map, source, MAX_ZOOM, (failing) => ontileerror?.(failing));
 		tiles?.remove();
-		tiles = layer;
-		return () => clearTimeout(patience);
+		tiles = mounted.layer;
+		return mounted.stop;
 	});
 
 	let settled = false;
@@ -321,7 +325,7 @@
 	});
 </script>
 
-<div bind:this={container} class="photo-map" role="application" aria-label={$t('photoMap.title')}></div>
+<div bind:this={container} class="photo-map base-map" role="application" aria-label={$t('photoMap.title')}></div>
 
 <style>
 	.photo-map {
@@ -329,40 +333,6 @@
 		inset: 0;
 		/* Leaflet's own z-indexes stay inside the map. */
 		isolation: isolate;
-		background: hsl(var(--muted));
-		font-family: inherit;
-		-webkit-tap-highlight-color: transparent;
-	}
-
-	/* A little calmer, so that the photos stand out. */
-	.photo-map :global(.leaflet-tile-pane) {
-		filter: saturate(0.72) brightness(1.03);
-	}
-
-	/* Overlap tiles slightly: between whole zoom levels gaps would show. */
-	.photo-map :global(img.leaflet-tile) {
-		width: 257px !important;
-		height: 257px !important;
-		/* Leaflet adds overlapping tiles up, which would draw bright lines. */
-		mix-blend-mode: normal !important;
-	}
-
-	:global(.dark) .photo-map :global(.leaflet-tile-pane) {
-		filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.88) saturate(0.7);
-	}
-
-	.photo-map :global(.leaflet-control-attribution) {
-		margin: 6px;
-		padding: 1px 6px;
-		border-radius: 6px;
-		background: hsl(var(--card) / 0.7);
-		color: hsl(var(--muted-foreground));
-		font-size: 10px;
-		line-height: 1.5;
-	}
-
-	.photo-map :global(.leaflet-control-attribution a) {
-		color: inherit;
 	}
 
 	.photo-map :global(.photo-pin-anchor) {
@@ -427,6 +397,73 @@
 
 	.photo-map :global(.photo-pin.loaded img) {
 		opacity: 1;
+	}
+
+	/* A check-in without a photo: a drop with a tick. */
+	.photo-map :global(.checkin-pin::after) {
+		display: none;
+	}
+
+	.photo-map :global(.checkin-pin-drop) {
+		position: absolute;
+		left: 50%;
+		bottom: 3px;
+		z-index: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		height: 40px;
+		margin-left: -20px;
+		border: 3px solid #fff;
+		border-radius: 50% 50% 4px 50%;
+		background: linear-gradient(135deg, hsl(24 78% 58%), hsl(14 70% 48%));
+		color: #fff;
+		transform: rotate(45deg);
+		box-shadow: 4px 4px 12px rgb(0 0 0 / 0.28);
+	}
+
+	.photo-map :global(.checkin-pin-drop svg) {
+		width: 20px;
+		height: 20px;
+		transform: rotate(-45deg);
+	}
+
+	.photo-map :global(.checkin-pin-name) {
+		position: absolute;
+		top: 62px;
+		left: 50%;
+		max-width: 130px;
+		padding: 2px 8px;
+		overflow: hidden;
+		border-radius: 999px;
+		background: hsl(var(--card) / 0.94);
+		color: hsl(var(--foreground));
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.5;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		transform: translateX(-50%);
+		box-shadow: 0 1px 5px rgb(0 0 0 / 0.18);
+	}
+
+	/* A group is more than the place it is named after. */
+	.photo-map :global(.checkin-pin.stacked::before),
+	.photo-map :global(.checkin-pin.stacked .checkin-pin-name) {
+		display: none;
+	}
+
+	.photo-map :global(.checkin-pin .photo-pin-count) {
+		top: -4px;
+		right: -2px;
+	}
+
+	.photo-map :global(.photo-pin.selected .checkin-pin-drop),
+	.photo-map :global(.photo-pin-anchor:focus-visible .checkin-pin-drop) {
+		box-shadow:
+			0 0 0 3px hsl(24 80% 55% / 0.45),
+			4px 4px 14px rgb(0 0 0 / 0.35);
 	}
 
 	.photo-map :global(.photo-pin-count) {

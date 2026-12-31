@@ -244,7 +244,8 @@
 		include_diaries: true,
 		include_media: true,
 		include_conversations: true,
-		include_days: true
+		include_days: true,
+		include_checkins: true
 	};
 	let customStartDate = '';
 	let customEndDate = '';
@@ -2910,6 +2911,10 @@ curl "{getBaseUrl()}/api/v1/diaries?token={tokenStatus.token}&date={new Date().t
 											<input type="checkbox" bind:checked={exportOptions.include_days} class="rounded" />
 											<span class="text-sm text-foreground">Days &amp; milestones <span class="text-xs text-muted-foreground">(always all, regardless of date range)</span></span>
 										</label>
+										<label class="flex items-center gap-2 cursor-pointer">
+											<input type="checkbox" bind:checked={exportOptions.include_checkins} class="rounded" />
+											<span class="text-sm text-foreground">Check-ins</span>
+										</label>
 									</div>
 								</div>
 							</div>
@@ -2975,6 +2980,15 @@ curl "{getBaseUrl()}/api/v1/diaries?token={tokenStatus.token}&date={new Date().t
 											<span>
 												<span class="text-foreground font-medium">{exportStats.days.actual_exported}</span>
 												<span class="text-xs">/ {exportStats.days.should_export} selected / {exportStats.days.total_in_system} total</span>
+											</span>
+										</div>
+									{/if}
+									{#if exportStats.checkins}
+										<div class="flex justify-between">
+											<span>Check-ins:</span>
+											<span>
+												<span class="text-foreground font-medium">{exportStats.checkins.actual_exported}</span>
+												<span class="text-xs">/ {exportStats.checkins.should_export} selected / {exportStats.checkins.total_in_system} total</span>
 											</span>
 										</div>
 									{/if}

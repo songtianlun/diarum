@@ -5,6 +5,7 @@
 	import { parseDate } from '$lib/utils/date';
 	import MoodWeatherPicker from '$lib/components/book/MoodWeatherPicker.svelte';
 	import BookTableOfContents from '$lib/components/book/BookTableOfContents.svelte';
+	import DayCheckins from '$lib/components/checkin/DayCheckins.svelte';
 	import type { OnThisDayEntry } from '$lib/api/diaries';
 	import { t } from '$lib/i18n';
 
@@ -91,6 +92,7 @@
 					onSelect={onWeatherSelect}
 				/>
 			</div>
+			{#if interactive}<div class="meta-checkins"><DayCheckins {date} centered /></div>{/if}
 			{#if interactive && onThisDay.length > 0}
 				<div class="meta-memories">
 					<div class="meta-memories-title">{$t('diaryOverview.onThisDay')}</div>
@@ -154,6 +156,7 @@
 					</div>
 				</div>
 			{/if}
+			{#if kind === 'live' && interactive}<div class="meta-checkins inline"><DayCheckins {date} /></div>{/if}
 			{#if kind === 'live' && interactive && onThisDay.length > 0}
 				<!-- single-page (mobile) has no meta page, so the margin note
 				     rides above the editor instead -->
@@ -336,6 +339,17 @@
 
 	/* A margin note in the same ink as the rest of the page, not a UI card —
 	   a ruled line above it is all the separation the paper needs. */
+	.meta-checkins {
+		width: 100%;
+		max-width: 22rem;
+		margin-top: 1.1rem;
+	}
+	.meta-checkins.inline {
+		width: auto;
+		max-width: none;
+		flex-shrink: 0;
+		margin: 0 1.4rem;
+	}
 	.meta-memories.inline {
 		margin: 0 1.4rem 0.6rem;
 		width: auto;

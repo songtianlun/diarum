@@ -32,6 +32,7 @@ type ExportRequest struct {
 	IncludeMedia         bool   `json:"include_media"`
 	IncludeConversations bool   `json:"include_conversations"`
 	IncludeDays          bool   `json:"include_days"`
+	IncludeCheckins      bool   `json:"include_checkins"`
 }
 
 type (
@@ -53,7 +54,7 @@ func handleExport(c echo.Context, s *store.Store) error {
 	userID := auth.CurrentUser(c).ID
 	var req ExportRequest
 	if err := c.Bind(&req); err != nil {
-		req = ExportRequest{DateRange: "3m", IncludeDiaries: true, IncludeMedia: true, IncludeConversations: true, IncludeDays: true}
+		req = ExportRequest{DateRange: "3m", IncludeDiaries: true, IncludeMedia: true, IncludeConversations: true, IncludeDays: true, IncludeCheckins: true}
 	}
 	if req.DateRange == "" {
 		req.DateRange = "3m"
@@ -80,6 +81,7 @@ func handleExport(c echo.Context, s *store.Store) error {
 		IncludeMedia:         req.IncludeMedia,
 		IncludeConversations: req.IncludeConversations,
 		IncludeDays:          req.IncludeDays,
+		IncludeCheckins:      req.IncludeCheckins,
 	}, tmp)
 	if err != nil {
 		return serverError("Failed to create ZIP", err)
@@ -92,6 +94,7 @@ func handleExport(c echo.Context, s *store.Store) error {
 		"media":         req.IncludeMedia,
 		"conversations": req.IncludeConversations,
 		"days":          req.IncludeDays,
+		"checkins":      req.IncludeCheckins,
 		"stats":         stats,
 	})
 	size, err := tmp.Seek(0, io.SeekCurrent)

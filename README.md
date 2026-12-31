@@ -58,7 +58,7 @@ Try Diarum without installation:
 - 🔗 **Memos Webhook Sync** - Receive Memos create, update, and delete webhook events and sync them into the diary entry for the memo creation date
 - 🔒 **Self-Hosted** - Complete control over your personal data
 - 🚀 **Easy Deployment** - Single binary with embedded frontend, deploy anywhere
-- 🗺️ **Photo Map** - Photos appear on a map where they were taken, with a time filter and links to that day's diary. Locations are read from the photos' EXIF data on your own server; only the map tiles come from OpenStreetMap or Amap, requested by your browser
+- 📍 **Check-ins & Map** - Check in where you are, or at any spot you pick on the map, and find it with that day's diary. Photos that know where they were taken are check-ins too: everything is on one map, with a time filter. Locations are read from the photos' EXIF data on your own server; only the map tiles come from OpenStreetMap or Amap, requested by your browser
 - 💾 **Native SQLite Backend** - Built-in user system, local media storage, and automatic legacy data migration
 - 🔧 **Configurable** - Flexible data directory configuration via environment variables or CLI flags
 - 🛡️ **Admin Console & Audit Log** - System statistics, user management and an audit log of every API call, with S3 archiving

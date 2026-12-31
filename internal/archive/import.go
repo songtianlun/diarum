@@ -50,6 +50,7 @@ func Import(ctx context.Context, s *store.Store, userID string, zr *zip.Reader) 
 		conversation: func(Conversation) error { return ctx.Err() },
 		day:          func(Day) error { return ctx.Err() },
 		dayTag:       func(DayTag) error { return ctx.Err() },
+		checkin:      func(Checkin) error { return ctx.Err() },
 	}); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -58,7 +59,7 @@ func Import(ctx context.Context, s *store.Store, userID string, zr *zip.Reader) 
 	}
 
 	im := &importer{ctx: ctx, s: s, userID: userID, files: files, stats: &ImportStats{}, diaryIDs: make(map[string]string)}
-	if err := readManifest(manifest, manifestHandlers{diary: im.diary, media: im.media, conversation: im.conversation, day: im.day, dayTag: im.dayTag}); err != nil {
+	if err := readManifest(manifest, manifestHandlers{diary: im.diary, media: im.media, conversation: im.conversation, day: im.day, dayTag: im.dayTag, checkin: im.checkin}); err != nil {
 		return im.stats, err
 	}
 	return im.stats, nil
@@ -70,6 +71,7 @@ type manifestHandlers struct {
 	conversation func(Conversation) error
 	day          func(Day) error
 	dayTag       func(DayTag) error
+	checkin      func(Checkin) error
 }
 
 // readManifest decodes the manifest one element at a time. Arrays are handled
@@ -134,6 +136,14 @@ func readManifest(f *zip.File, h manifestHandlers) error {
 				}
 				return h.day(d)
 			})
+		case "checkins":
+			err = eachElement(dec, func() error {
+				var c Checkin
+				if err := dec.Decode(&c); err != nil {
+					return err
+				}
+				return h.checkin(c)
+			})
 		default:
 			var skip json.RawMessage
 			err = dec.Decode(&skip)
@@ -177,6 +187,9 @@ type importer struct {
 	// existingDays holds name+date of the account's days, loaded on the
 	// first day in the archive.
 	existingDays map[string]bool
+	// existingCheckins holds the account's check-ins, loaded on the first one
+	// in the archive.
+	existingCheckins map[checkinKey]bool
 	// tagIDs maps tag names to IDs in this account, loaded on first use.
 	tagIDs map[string]string
 }
@@ -380,6 +393,44 @@ func (im *importer) day(d Day) error {
 		}
 	}
 	im.stats.Days.Imported++
+	return im.ctx.Err()
+}
+
+// checkinKey tells check-ins apart when importing.
+type checkinKey struct {
+	time     string
+	lat, lng float64
+}
+
+// checkin adds a check-in unless the account has one at that time and place.
+func (im *importer) checkin(c Checkin) error {
+	im.stats.Checkins.Total++
+	if im.existingCheckins == nil {
+		im.existingCheckins = make(map[checkinKey]bool)
+		if checkins, err := im.s.ListCheckins(im.userID, "", ""); err == nil {
+			for _, existing := range checkins {
+				im.existingCheckins[checkinKey{existing.Time, existing.Lat, existing.Lng}] = true
+			}
+		}
+	}
+	key := checkinKey{c.Time, c.Lat, c.Lng}
+	if im.existingCheckins[key] {
+		im.stats.Checkins.Skipped++
+		return im.ctx.Err()
+	}
+	_, err := time.Parse("2006-01-02 15:04:05", c.Time)
+	if err == nil && (c.Lat < -90 || c.Lat > 90 || c.Lng < -180 || c.Lng > 180) {
+		err = errors.New("coordinates out of range")
+	}
+	if err == nil {
+		_, err = im.s.SaveCheckin(&store.Checkin{Owner: im.userID, Lat: c.Lat, Lng: c.Lng, Time: c.Time, Name: c.Name, Note: c.Note})
+	}
+	if err != nil {
+		im.stats.Checkins.Failed++
+		return im.ctx.Err()
+	}
+	im.existingCheckins[key] = true
+	im.stats.Checkins.Imported++
 	return im.ctx.Err()
 }
 

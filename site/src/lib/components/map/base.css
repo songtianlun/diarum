@@ -1,0 +1,37 @@
+/* Shared look of every Leaflet map: tiles, dark mode and attribution. */
+.base-map {
+	background: hsl(var(--muted));
+	font-family: inherit;
+	-webkit-tap-highlight-color: transparent;
+}
+
+/* A little calmer, so that what is on the map stands out. */
+.base-map .leaflet-tile-pane {
+	filter: saturate(0.72) brightness(1.03);
+}
+
+/* Overlap tiles slightly: between whole zoom levels gaps would show. */
+.base-map img.leaflet-tile {
+	width: 257px !important;
+	height: 257px !important;
+	/* Leaflet adds overlapping tiles up, which would draw bright lines. */
+	mix-blend-mode: normal !important;
+}
+
+.dark .base-map .leaflet-tile-pane {
+	filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.88) saturate(0.7);
+}
+
+.base-map .leaflet-control-attribution {
+	margin: 6px;
+	padding: 1px 6px;
+	border-radius: 6px;
+	background: hsl(var(--card) / 0.7);
+	color: hsl(var(--muted-foreground));
+	font-size: 10px;
+	line-height: 1.5;
+}
+
+.base-map .leaflet-control-attribution a {
+	color: inherit;
+}

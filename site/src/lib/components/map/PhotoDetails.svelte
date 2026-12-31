@@ -1,42 +1,27 @@
 <script lang="ts">
 	import { t } from '$lib/i18n';
-	import { getDiaryByDateResult } from '$lib/api/diaries';
+	import { loadExcerpt, type Excerpt } from './excerpt';
 	import { formatCoordinates, formatDay, formatTaken, type MapPhoto } from './photos';
 
 	/** Shown under a photo in the lightbox: when, where and its day's entry. */
 	let { photo, onopen }: { photo: MapPhoto; onopen: (day: string) => void } = $props();
 
-	const EXCERPT = 160;
-
 	// The entries it is in; a photo without one still leads to its day.
 	const days = $derived(photo.diaries.length ? photo.diaries : [photo.day]);
 	let day = $state('');
-	let excerpt: { day: string; state: 'loading' | 'ready' | 'none' | 'error'; text: string } | null = $state(null);
+	let excerpt: (Excerpt & { day: string }) | null = $state(null);
 
 	$effect(() => {
 		day = days.includes(photo.day) ? photo.day : days[0];
 	});
-
-	function plainText(html: string): string {
-		const doc = new DOMParser().parseFromString(html, 'text/html');
-		// Blocks run together in textContent; keep a space between them.
-		doc.querySelectorAll('p, li, h1, h2, h3, h4, blockquote, pre, br').forEach((node) => node.append(' '));
-		return (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
-	}
 
 	$effect(() => {
 		const current = day;
 		if (!current) return;
 		let stale = false;
 		excerpt = { day: current, state: 'loading', text: '' };
-		void getDiaryByDateResult(current).then((result) => {
-			if (stale) return;
-			if (result.status === 'found') {
-				const text = plainText(result.diary.content ?? '');
-				excerpt = { day: current, state: 'ready', text: text.length > EXCERPT ? `${text.slice(0, EXCERPT)}…` : text };
-			} else {
-				excerpt = { day: current, state: result.status === 'error' ? 'error' : 'none', text: '' };
-			}
+		void loadExcerpt(current).then((result) => {
+			if (!stale) excerpt = { day: current, ...result };
 		});
 		return () => {
 			stale = true;

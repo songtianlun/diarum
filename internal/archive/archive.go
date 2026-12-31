@@ -1,5 +1,6 @@
 // Package archive reads and writes Diarum export archives: a ZIP holding a
-// diarum_export.json manifest (diaries, media, conversations and days), a
+// diarum_export.json manifest (diaries, media, conversations, days and
+// check-ins), a
 // Markdown copy of every diary and the media files. The manual export/import endpoints and the automatic backups share
 // it.
 //
@@ -52,6 +53,8 @@ type Data struct {
 	// DayTags come before the days that name them.
 	DayTags []DayTag `json:"day_tags,omitempty"`
 	Days    []Day    `json:"days,omitempty"`
+	// Checkins are those made by hand; located photos carry their own.
+	Checkins []Checkin `json:"checkins,omitempty"`
 }
 
 // DayTag is written before the days that refer to it by name.
@@ -121,6 +124,15 @@ type Milestone struct {
 	End bool `json:"end,omitempty"`
 }
 
+type Checkin struct {
+	ID   string  `json:"id"`
+	Lat  float64 `json:"lat"`
+	Lng  float64 `json:"lng"`
+	Time string  `json:"time"`
+	Name string  `json:"name,omitempty"`
+	Note string  `json:"note,omitempty"`
+}
+
 type ExportStats struct {
 	DateRangeType string       `json:"date_range_type"`
 	StartDate     string       `json:"start_date"`
@@ -129,6 +141,7 @@ type ExportStats struct {
 	Media         CountDetail  `json:"media"`
 	Conversations CountDetail  `json:"conversations"`
 	Days          CountDetail  `json:"days"`
+	Checkins      CountDetail  `json:"checkins"`
 	Messages      int          `json:"messages"`
 	FailedItems   []FailedItem `json:"failed_items,omitempty"`
 }
@@ -150,6 +163,7 @@ type ImportStats struct {
 	Media         ImportCounters `json:"media"`
 	Conversations ImportCounters `json:"conversations"`
 	Days          ImportCounters `json:"days"`
+	Checkins      ImportCounters `json:"checkins"`
 }
 
 type ImportCounters struct {

@@ -432,6 +432,9 @@ func createSchema(db *sql.DB) error {
 	if err := migrateDaysSchema(db); err != nil {
 		return err
 	}
+	if err := migrateCheckinSchema(db); err != nil {
+		return err
+	}
 	if err := migrateIdentitySchema(db); err != nil {
 		return err
 	}
