@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { portal } from '$lib/utils/portal';
+	import { isTouchDevice } from '$lib/utils/touch';
 	import { onMount, onDestroy } from 'svelte';
 	import MediaThumb from '$lib/components/media/MediaThumb.svelte';
 	import {
@@ -62,7 +63,8 @@
 	onMount(() => {
 		const { overflow } = document.body.style;
 		document.body.style.overflow = 'hidden';
-		searchInput?.focus({ preventScroll: true });
+		// On touch devices this would open the keyboard over the pictures.
+		if (!isTouchDevice()) searchInput?.focus({ preventScroll: true });
 
 		feed.loadMore();
 

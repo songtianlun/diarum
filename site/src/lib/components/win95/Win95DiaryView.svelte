@@ -592,6 +592,7 @@
 								bind:selectedContent
 								onChange={handleContentChange}
 								placeholder={$t('win95.placeholder')}
+								touchBottom="3rem"
 							/>
 						{/if}
 					</div>
@@ -768,6 +769,7 @@
 								bind:selectedContent
 								onChange={handleContentChange}
 								placeholder={$t('win95.placeholder')}
+								touchBottom="3rem"
 							/>
 						{/if}
 					</div>

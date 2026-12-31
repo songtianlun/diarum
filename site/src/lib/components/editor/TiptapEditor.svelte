@@ -15,6 +15,7 @@
 	import Focus from '@tiptap/extension-focus';
 	import { common, createLowlight } from 'lowlight';
 	import { DOMSerializer, type Fragment } from '@tiptap/pm/model';
+	import { TextSelection } from '@tiptap/pm/state';
 	import { validateUploadSource } from '$lib/utils/uploadImage';
 	import { validateVideoFile, VIDEO_ACCEPT } from '$lib/utils/video';
 	import { groupLiveFiles, isImageFile, isVideoFile } from '$lib/utils/livePhoto';
@@ -22,16 +23,26 @@
 	import { SlashCommands } from './SlashCommands';
 	import { getSuggestionItems, setImageUploadTrigger, setGalleryPickerTrigger, setImageUrlTrigger } from './commands';
 	import { suggestionRenderer, showCommandMenu } from './suggestionRenderer';
+	import TouchToolbar from './TouchToolbar.svelte';
+	import { isTouchDevice } from '$lib/utils/touch';
 	import MediaPicker from './MediaPicker.svelte';
 	import ImageUrlDialog from './ImageUrlDialog.svelte';
 	import { UploadQueue, type UploadNotice } from './uploadQueue';
-	import type { ImageInsert } from './ImageNodeView';
+	import { insertAttrs, type ImageInsert } from './ImageNodeView';
 
 	export let content = '';
 	export let onChange: (value: string) => void = () => {};
 	export let placeholder = 'Start writing...';
 	export let selectedContent: string = '';
 	export let emptyStatePrompt: string = '';
+
+	/** Touch devices: how far the photo button stays from the page's bottom. */
+	export let touchBottom = '1.25rem';
+
+	const touch = isTouchDevice();
+	let revision = 0;
+	// Until the person puts the cursor somewhere, pictures go to the end.
+	let cursorPlaced = false;
 
 	let editorElement: HTMLDivElement;
 	let editor: Editor | null = null;
@@ -185,7 +196,9 @@
 			placeholders.push({ id, src: uploadQueue.get(id)!.previewUrl, alt: source.file.name });
 		}
 
-		if (placeholders.length > 0) {
+		if (placeholders.length > 0 && touch && typeof at !== 'number') {
+			insertOnTouch(placeholders.map(({ id, src, alt }) => ({ src, alt: alt || null, 'data-uploading': 'true', 'data-placeholder-id': id })));
+		} else if (placeholders.length > 0) {
 			const chain = editor.chain().focus();
 			if (typeof at === 'number') chain.setTextSelection(at);
 			chain.insertUploadPlaceholders(placeholders).run();
@@ -193,6 +206,45 @@
 		if (rejected.length > 0) {
 			showUploadError(rejected.length === 1 ? rejected[0] : `${rejected.length} files skipped. ${rejected[0]}`);
 		}
+	}
+
+	/**
+	 * Adds pictures below the line with the cursor, without splitting it, and
+	 * goes on in the line after them. The editor is not focused: phones would
+	 * open the keyboard and jump to the top of the entry.
+	 */
+	function insertOnTouch(images: Record<string, any>[]) {
+		if (!editor) return;
+		const { state, view } = editor;
+		const { doc, schema, selection, tr } = state;
+		const last = doc.lastChild;
+		let from = doc.content.size;
+		let to = from;
+		if (cursorPlaced) {
+			const { $to } = selection;
+			from = to = $to.depth > 0 ? $to.after(1) : selection.to;
+			if (selection.empty && $to.depth === 1 && $to.parent.type === schema.nodes.paragraph && $to.parent.content.size === 0) from = $to.before(1);
+		} else if (last?.type === schema.nodes.paragraph && last.content.size === 0) {
+			from = to - last.nodeSize;
+		}
+		const nodes = images.map((attrs) => schema.nodes.image.create(attrs));
+		tr.replaceWith(from, to, nodes);
+		const after = from + nodes.reduce((size, node) => size + node.nodeSize, 0);
+		if (!tr.doc.nodeAt(after)?.isTextblock) tr.insert(after, schema.nodes.paragraph.create());
+		tr.setSelection(TextSelection.create(tr.doc, after + 1));
+		view.dispatch(tr);
+		cursorPlaced = true;
+		requestAnimationFrame(() => {
+			if (!editor || editor.isDestroyed) return;
+			const added = editor.view.nodeDOM(from);
+			if (added instanceof HTMLElement) added.scrollIntoView({ block: 'center', behavior: 'smooth' });
+		});
+	}
+
+	/** Focuses the editor where it is, instead of scrolling to its top. */
+	function focusInPlace() {
+		editor?.view.dom.focus({ preventScroll: true });
+		editor?.commands.focus();
 	}
 
 	// Handle paste event
@@ -232,6 +284,7 @@
 
 	function insertImagesAtSavedPos(images: ImageInsert[]) {
 		if (!editor || images.length === 0) return;
+		if (touch) return insertOnTouch(images.map(insertAttrs));
 		const chain = editor.chain().focus();
 		if (insertPos !== null && insertPos <= editor.state.doc.content.size) chain.setTextSelection(insertPos);
 		chain.insertImages(images).run();
@@ -240,6 +293,7 @@
 
 	function handleMediaSelect(images: ImageInsert[]) {
 		if (!editor || images.length === 0) return;
+		if (touch) return insertOnTouch(images.map(insertAttrs));
 		editor.chain().focus().insertImages(images).run();
 	}
 
@@ -283,7 +337,8 @@
 
 	// Update add button position based on cursor
 	function updateAddButton() {
-		if (!editor || !editorElement) {
+		// Touch devices have the toolbar instead.
+		if (touch || !editor || !editorElement) {
 			showAddButton = false;
 			return;
 		}
@@ -307,7 +362,7 @@
 	let addButtonEl: HTMLButtonElement;
 	function handleAddClick() {
 		if (!editor || !addButtonEl) return;
-		editor.commands.focus();
+		focusInPlace();
 		showCommandMenu(editor, addButtonEl);
 	}
 
@@ -327,7 +382,7 @@
 				Placeholder.configure({
 					placeholder: ({ node }) => {
 						if (node.type.name === 'paragraph') {
-							return 'Type / to browse options';
+							return touch ? $t('editor.placeholder') : 'Type / to browse options';
 						}
 						return placeholder;
 					},
@@ -370,6 +425,8 @@
 			// <img> tags, downloading every original image at full size.
 			content: '',
 			editorProps: {
+				// Keep the line being written clear of the toolbar.
+				...(touch ? { scrollThreshold: { top: 56, right: 0, bottom: 72, left: 0 }, scrollMargin: { top: 64, right: 0, bottom: 80, left: 0 } } : {}),
 				handlePaste,
 				handleDrop,
 				attributes: {
@@ -384,12 +441,14 @@
 			},
 			onTransaction: ({ transaction }) => {
 				editor = editor;
+				revision++;
 				if (transaction.docChanged) scheduleReconcile();
 				updateAddButton();
 				selectedContent = getSelectionHtml();
 			},
 			onFocus: () => {
 				isFocused = true;
+				cursorPlaced = true;
 			},
 			onBlur: () => {
 				isFocused = false;
@@ -441,6 +500,7 @@
 		if (stripPendingImages(currentHtml()) === next) return;
 		// In-flight uploads belong to the entry being replaced.
 		uploadQueue.clear();
+		cursorPlaced = isFocused;
 		editor.commands.setContent(next, false);
 		scheduleReconcile();
 	}
@@ -452,7 +512,7 @@
 		<button
 			type="button"
 			class="empty-state-overlay"
-			on:click={() => editor?.commands.focus()}
+			on:click={focusInPlace}
 			aria-label="Focus editor"
 		>
 			<div class="text-center text-muted-foreground">
@@ -466,6 +526,7 @@
 			type="button"
 			class="add-button"
 			style="top: {addButtonTop}px;"
+			on:mousedown|preventDefault
 			on:click={handleAddClick}
 		>
 			+
@@ -489,6 +550,18 @@
 		<div class="upload-error" class:info={uploadErrorTone === 'info'} role={uploadErrorTone === 'info' ? 'status' : 'alert'}>{uploadError}</div>
 	{/if}
 </div>
+
+{#if touch && editor}
+	<TouchToolbar
+		{editor}
+		{revision}
+		focused={isFocused}
+		restBottom={touchBottom}
+		onimage={handleSlashImage}
+		ongallery={handleGalleryPicker}
+		onimageurl={handleImageUrl}
+	/>
+{/if}
 
 {#if showImageUrlDialog}
 	<ImageUrlDialog
@@ -584,6 +657,24 @@
 		border: 2px solid hsl(var(--muted-foreground) / 0.3);
 		border-top-color: hsl(var(--primary));
 		animation: spin 0.8s linear infinite;
+	}
+
+	/* Clear of the toolbar and the floating buttons. */
+	@media (pointer: coarse) {
+		.upload-error {
+			top: 60px;
+			bottom: auto;
+		}
+
+		.upload-status,
+		.upload-status.raised {
+			top: 60px;
+			bottom: auto;
+		}
+
+		.upload-status.raised {
+			top: 112px;
+		}
 	}
 
 	@keyframes slideIn {

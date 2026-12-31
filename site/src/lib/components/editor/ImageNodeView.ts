@@ -28,7 +28,7 @@ export interface ImageInsert {
 }
 
 /** Node attributes for an image or video to insert. */
-function insertAttrs({ live, video, poster, ...image }: ImageInsert): Record<string, any> {
+export function insertAttrs({ live, video, poster, ...image }: ImageInsert): Record<string, any> {
 	if (video) return { ...image, 'data-media-type': 'video', poster: poster || null };
 	return live ? { ...image, 'data-live-video': live } : image;
 }
