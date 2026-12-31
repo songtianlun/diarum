@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import type { Editor } from '@tiptap/core';
 	import { t } from '$lib/i18n';
 	import { portal } from '$lib/utils/portal';
@@ -34,8 +34,12 @@
 
 	let bar: HTMLDivElement | undefined = $state();
 	let panel = $state<'insert' | 'format' | null>(null);
-	/** How much of the page's bottom the keyboard covers. */
-	let covered = $state(0);
+	/** Where the visible part of the page ends, measured from the top of fixed elements. */
+	let edge = $state(0);
+	/** Height of the keyboard. Unlike the edge, it stays put while the page is dragged. */
+	let keyboard = $state(0);
+	/** The visible part is being dragged across the page. */
+	let panning = $state(false);
 
 	const active = $derived.by(() => {
 		void revision;
@@ -100,16 +104,17 @@
 		void tick().then(keepCaretVisible);
 	}
 
-	/** Scrolls the line being written out from under the bar. */
-	function keepCaretVisible() {
-		if (!bar || !focused || editor.isDestroyed) return;
+	/** Scrolls the line being written out from under the bar. Returns whether it had to. */
+	function keepCaretVisible(): boolean {
+		if (!bar || !focused || editor.isDestroyed) return false;
 		const { bottom } = editor.view.coordsAtPos(editor.state.selection.head);
 		const hidden = bottom + 14 - bar.getBoundingClientRect().top;
-		if (hidden <= 0) return;
+		if (hidden <= 0) return false;
 		// Some views scroll inside the page instead of scrolling the page.
 		let scroller: HTMLElement | null = editor.view.dom.parentElement;
 		while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement;
 		(scroller && scroller !== document.body ? scroller : window).scrollBy({ top: hidden });
+		return true;
 	}
 
 	$effect(() => {
@@ -121,34 +126,77 @@
 
 	// Leaves room to scroll the last lines above the keyboard and the bar.
 	$effect(() => {
-		document.body.style.setProperty('--keyboard', `${covered}px`);
+		document.body.style.setProperty('--keyboard', `${keyboard}px`);
 		return () => document.body.style.removeProperty('--keyboard');
 	});
 
-	onMount(() => {
+	// Keyboards cover the page without resizing it. Read the visible part on
+	// every frame: iOS changes it in several steps while the keyboard opens.
+	$effect(() => {
+		if (!focused) return;
 		const viewport = window.visualViewport;
-		let settle: ReturnType<typeof setTimeout> | undefined;
-		// Keyboards cover the page without resizing it.
-		const follow = () => {
-			covered = viewport ? Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop)) : 0;
+		let frame = 0;
+		let offset = viewport?.offsetTop ?? 0;
+		let dragged = false;
+		let movedAt = 0;
+		let resizedAt = 0;
+		let settled = true;
+
+		const follow = (now: number) => {
+			frame = requestAnimationFrame(follow);
+			const page = document.documentElement.clientHeight;
+			const top = viewport?.offsetTop ?? 0;
+			const height = viewport?.height ?? page;
+			const covered = Math.round(page - height * (viewport?.scale ?? 1));
+			// Browser bars that slide away are not a keyboard.
+			const next = covered > 80 ? covered : 0;
+
+			edge = top + height;
+			if (next !== keyboard) {
+				keyboard = next;
+				resizedAt = now;
+				settled = false;
+			}
+			if (top !== offset) {
+				offset = top;
+				movedAt = now;
+			}
+			// The bar can only trail the finger, so it steps aside meanwhile.
+			panning = dragged && movedAt > 0 && now - movedAt < 150;
+			if (!settled && now - resizedAt > 150) {
+				settled = true;
+				if (!dragged) settle();
+			}
 		};
-		const resized = () => {
-			follow();
-			clearTimeout(settle);
-			settle = setTimeout(keepCaretVisible, 120);
+		const settle = () => {
+			if (keepCaretVisible() || !keyboard || window.scrollY <= 0) return;
+			// iOS may report an outdated position until the page scrolls.
+			window.scrollBy({ top: -1, behavior: 'instant' });
+			requestAnimationFrame(() => window.scrollBy({ top: 1, behavior: 'instant' }));
 		};
+		const touched = () => {
+			dragged = false;
+			movedAt = 0;
+		};
+		const drag = () => (dragged = true);
+
+		untrack(() => follow(performance.now()));
+		window.addEventListener('touchstart', touched, { passive: true });
+		window.addEventListener('touchmove', drag, { passive: true });
+		return () => {
+			cancelAnimationFrame(frame);
+			window.removeEventListener('touchstart', touched);
+			window.removeEventListener('touchmove', drag);
+			keyboard = 0;
+			panning = false;
+		};
+	});
+
+	onMount(() => {
 		const typing = () => (panel = null);
 		const dom = editor.view.dom;
-		follow();
-		viewport?.addEventListener('resize', resized);
-		viewport?.addEventListener('scroll', follow);
 		dom.addEventListener('beforeinput', typing);
-		return () => {
-			clearTimeout(settle);
-			viewport?.removeEventListener('resize', resized);
-			viewport?.removeEventListener('scroll', follow);
-			dom.removeEventListener('beforeinput', typing);
-		};
+		return () => dom.removeEventListener('beforeinput', typing);
 	});
 </script>
 
@@ -177,7 +225,7 @@
 <div class="touch-tools" use:portal>
 	{#if focused}
 		<!-- svelte-ignore a11y_interactive_supports_focus -->
-		<div bind:this={bar} class="dock" class:resting={covered === 0} style="--covered: {covered}px" role="toolbar" aria-label={$t('editor.toolbar')} onmousedown={(event) => event.preventDefault()}>
+		<div bind:this={bar} class="dock" class:resting={keyboard === 0} class:panning style="--edge: {edge}px" role="toolbar" aria-label={$t('editor.toolbar')} onmousedown={(event) => event.preventDefault()}>
 			{#if panel === 'format'}
 				<div class="panel">
 					<div class="segment">
@@ -240,14 +288,31 @@
 
 	.dock {
 		position: fixed;
+		top: 0;
 		right: 0;
-		bottom: 0;
 		left: 0;
 		z-index: 40;
 		border-top: 1px solid hsl(var(--border));
 		background: hsl(var(--card));
 		box-shadow: 0 -6px 24px rgb(0 0 0 / 0.08);
-		transform: translateY(calc(-1 * var(--covered)));
+		transform: translateY(calc(var(--edge) - 100%));
+		transition: opacity 0.12s;
+	}
+
+	/* Shows behind the rounded corners of the keyboard. */
+	.dock::after {
+		position: absolute;
+		top: 100%;
+		right: 0;
+		left: 0;
+		height: 48px;
+		background: inherit;
+		content: '';
+	}
+
+	.dock.panning {
+		opacity: 0;
+		pointer-events: none;
 	}
 
 	.dock.resting {
