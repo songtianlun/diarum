@@ -2,7 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { t } from '$lib/i18n';
-	import { createCheckin, lookupPlace, updateCheckin, type CheckinPoint } from '$lib/api/checkins';
+	import { createCheckin, lookupPlace, updateCheckin, type CheckinInput, type CheckinPoint } from '$lib/api/checkins';
 	import { formatCoordinates, formatTaken, type MapCheckin } from '$lib/components/map/photos';
 	import type { MapView } from '$lib/components/map/PhotoMap.svelte';
 	import Sheet from '$lib/components/days/Sheet.svelte';
@@ -15,9 +15,9 @@
 		checkin = null,
 		date = '',
 		view = null,
-		text = '',
 		onclose,
-		onsaved
+		onsaved,
+		onpicked
 	}: {
 		/** The check-in to edit; none makes a new one. */
 		checkin?: MapCheckin | null;
@@ -25,10 +25,10 @@
 		date?: string;
 		/** Where the map opens until the location is known. */
 		view?: MapView | null;
-		/** What a new check-in's note starts out as. */
-		text?: string;
 		onclose: () => void;
-		onsaved: (saved: CheckinPoint) => void;
+		onsaved?: (saved: CheckinPoint) => void;
+		/** Takes the place without checking in; the time only when picked by hand. */
+		onpicked?: (place: Omit<CheckinInput, 'note'>) => void;
 	} = $props();
 
 	const seed = untrack(() => checkin);
@@ -43,7 +43,7 @@
 	let request = 0;
 
 	let name = $state(seed?.name ?? '');
-	let note = $state(seed?.note ?? untrack(() => text));
+	let note = $state(seed?.note ?? '');
 	let address = $state(seed?.address ?? '');
 	/** The name filled in for the person; one they typed is left alone. */
 	let suggested = '';
@@ -130,8 +130,13 @@
 		try {
 			// The address is nice to have, but not worth a long wait.
 			if (!address && lookup) await Promise.race([lookup, new Promise((resolve) => setTimeout(resolve, 3000))]);
-			const input = { ...place, time: time || defaultTime(), name: name.trim(), address: [...address].slice(0, 500).join(''), note: note.trim() };
-			onsaved(seed ? await updateCheckin(seed.id, input) : await createCheckin(input));
+			const spot = { ...place, name: name.trim(), address: [...address].slice(0, 500).join('') };
+			if (onpicked) {
+				onpicked({ ...spot, time: time || undefined });
+				return;
+			}
+			const input = { ...spot, time: time || defaultTime(), note: note.trim() };
+			onsaved?.(seed ? await updateCheckin(seed.id, input) : await createCheckin(input));
 		} catch (reason) {
 			error = `${$t('checkin.saveFailed')}${reason instanceof Error && reason.message ? `: ${reason.message}` : ''}`;
 		} finally {
@@ -178,7 +183,9 @@
 			{#if place && address}<p class="address">{address}</p>{/if}
 
 			<input class="field" bind:value={name} maxlength="100" aria-label={$t('checkin.name')} placeholder={$t('checkin.namePlaceholder')} />
-			<textarea class="field" rows="2" bind:value={note} maxlength="2000" aria-label={$t('checkin.note')} placeholder={$t('checkin.notePlaceholder')}></textarea>
+			{#if !onpicked}
+				<textarea class="field" rows="2" bind:value={note} maxlength="2000" aria-label={$t('checkin.note')} placeholder={$t('checkin.notePlaceholder')}></textarea>
+			{/if}
 
 			<div>
 				<button type="button" class="advanced" aria-expanded={advanced} onclick={() => (advanced = !advanced)}>
@@ -202,7 +209,7 @@
 
 		{#snippet footer()}
 			<button type="submit" form="checkin-form" class="submit" disabled={!place || locating || saving}>
-				{$t(saving ? 'checkin.saving' : seed ? 'checkin.save' : 'checkin.action')}
+				{$t(saving ? 'checkin.saving' : seed ? 'checkin.save' : onpicked ? 'checkin.addToNote' : 'checkin.action')}
 			</button>
 		{/snippet}
 	</Sheet>

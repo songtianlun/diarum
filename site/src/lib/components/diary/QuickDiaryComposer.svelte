@@ -2,11 +2,11 @@
 	import { onMount, onDestroy, tick, flushSync } from 'svelte';
 	import type { Diary } from '$lib/api/client';
 	import { appendDiaryNote } from '$lib/api/diaries';
-	import { createCheckin, lookupPlace, type CheckinPoint } from '$lib/api/checkins';
+	import { checkinsRevision, createCheckin, deleteCheckin, lookupPlace, updateCheckin, type CheckinPoint } from '$lib/api/checkins';
 	import CheckinSheet from '$lib/components/checkin/CheckinSheet.svelte';
 	import { formatCoordinates } from '$lib/components/map/photos';
 	import { formatDate, formatShortDate, getToday } from '$lib/utils/date';
-	import { currentPosition, type Position } from '$lib/utils/geolocation';
+	import { currentPosition } from '$lib/utils/geolocation';
 	import { initDiaryCache, hasDirtyCache, forceSyncNow } from '$lib/stores/diaryCache';
 	import { t } from '$lib/i18n';
 
@@ -18,6 +18,19 @@
 		checkin?: CheckinPoint;
 		/** Metres. */
 		accuracy?: number;
+	}
+
+	interface DraftPlace {
+		lat: number;
+		lng: number;
+		name: string;
+		address: string;
+		/** Picked by hand; left out, it is when the note is sent. */
+		time?: string;
+		/** Metres. */
+		accuracy?: number;
+		/** Checked in, but not in the diary yet: sent again without a second check-in. */
+		saved?: CheckinPoint;
 	}
 
 	let {
@@ -38,11 +51,11 @@
 	let liveTime = $state(formatClock(new Date()));
 	let todayDate = $state(getToday());
 	let sentNotes = $state<SentNote[]>([]);
-	let checkinStep = $state<'locating' | 'saving' | null>(null);
+	let locating = $state(false);
 	/** Picking the spot by hand, as the browser would not tell. */
 	let picking = $state(false);
-	/** Checked in, but not in the diary yet: tried again without a second check-in. */
-	let unwritten = $state.raw<{ checkin: CheckinPoint; accuracy?: number } | null>(null);
+	/** The place that goes out with the note. */
+	let place = $state.raw<DraftPlace | null>(null);
 	let isComposing = $state(false);
 	let isCoarsePointer = $state(false);
 	let viewportHeight = $state<number | null>(null);
@@ -168,24 +181,43 @@
 	}
 
 	async function handleSubmit() {
+		if (!canSend) return;
 		const text = draft.trim();
-		if (!text || sending || checkinStep) return;
 
 		sending = true;
 		errorMessage = '';
 
 		const now = new Date();
-		const targetDate = getToday();
-		const timestamp = includeTimestamp ? formatClock(now) : '';
+		const clock = formatClock(now);
+		const date = (place?.saved?.time ?? place?.time)?.slice(0, 10) ?? getToday();
 
 		try {
-			if (!(await append({ content: text, timestamp, date: targetDate }))) return;
+			// Flush any unsynced local draft for the day before appending on the server
+			// so quick notes never race with or bypass pending local edits.
+			if (hasDirtyCache(date) && !(await forceSyncNow())) {
+				errorMessage = $t('quickWrite.unsyncedError');
+				return;
+			}
+			const checkin = place ? await saveCheckin(place, text, `${formatDate(now)} ${clock}`) : undefined;
+			const timestamp = includeTimestamp ? (checkin?.time.slice(11) ?? clock) : '';
+			await append({ content: text, timestamp, date, checkin, accuracy: place?.accuracy });
 			focusTextarea();
 		} catch (err) {
-			errorMessage = describeError('quickWrite.sendFailed', err);
+			const key = !place ? 'quickWrite.sendFailed' : place.saved ? 'checkin.notAppended' : 'checkin.saveFailed';
+			errorMessage = describeError(key, err);
 		} finally {
 			sending = false;
 		}
+	}
+
+	/** Checks in at the place, with the text as its note. */
+	async function saveCheckin(at: DraftPlace, text: string, now: string): Promise<CheckinPoint> {
+		const input = { lat: at.lat, lng: at.lng, name: at.name, address: at.address, note: clip(text, 2000) };
+		const saved = at.saved
+			? await updateCheckin(at.saved.id, input)
+			: await createCheckin({ ...input, time: at.time ?? now });
+		place = { ...at, saved };
+		return saved;
 	}
 
 	function describeError(key: string, err: unknown): string {
@@ -193,16 +225,8 @@
 		return msg ? `${$t(key)}: ${msg}` : $t(key);
 	}
 
-	/** Adds a note to its day's diary; false when local edits stand in the way. */
-	async function append(note: Omit<SentNote, 'id'>): Promise<boolean> {
-		todayDate = note.date;
-		// Flush any unsynced local draft for the day before appending on the server
-		// so quick notes never race with or bypass pending local edits.
-		if (hasDirtyCache(note.date) && !(await forceSyncNow())) {
-			errorMessage = $t('quickWrite.unsyncedError');
-			return false;
-		}
-
+	/** Adds a note to its day's diary. */
+	async function append(note: Omit<SentNote, 'id'>) {
 		const diary = await appendDiaryNote({
 			date: note.date,
 			content: note.content,
@@ -212,70 +236,46 @@
 
 		sentNotes = [...sentNotes, { id: nextNoteId++, ...note }];
 		draft = '';
+		place = null;
 		// A read-only field does not take the focus back.
 		sending = false;
 		await tick();
 		resizeTextarea();
 		if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
 		onAppended?.(diary);
-		return true;
 	}
 
-	/** Checks in where the person is, with the draft as the note. */
-	async function checkIn() {
-		if (sending || checkinStep) return;
+	/** Adds where the person is to the note being written. */
+	async function addPlace() {
+		if (sending || locating) return;
 		errorMessage = '';
-		if (unwritten) {
-			await writeDown(unwritten.checkin, unwritten.accuracy);
-			return;
-		}
-		checkinStep = 'locating';
-		let position: Position;
+		// Within the tap, so that a phone keeps its keyboard up.
+		focusTextarea();
+		locating = true;
 		try {
-			position = await currentPosition();
+			const { lat, lng, accuracy } = await currentPosition();
+			const found = await lookupPlace(lat, lng).catch(() => ({ name: '', address: '' }));
+			// Closed meanwhile: the person thought better of it.
+			if (!open) return;
+			place = { lat, lng, accuracy, name: clip(found.name, 100), address: clip(found.address, 500) };
 		} catch {
 			// The sheet says why, and lets the spot be picked on the map.
-			checkinStep = null;
 			if (open) picking = true;
-			return;
-		}
-		// Closed meanwhile: the person thought better of it.
-		if (!open) {
-			checkinStep = null;
-			return;
-		}
-		checkinStep = 'saving';
-		try {
-			const { lat, lng, accuracy } = position;
-			const place = await lookupPlace(lat, lng).catch(() => ({ name: '', address: '' }));
-			const now = new Date();
-			const checkin = await createCheckin({
-				lat,
-				lng,
-				time: `${formatDate(now)} ${formatClock(now)}`,
-				name: clip(place.name, 100),
-				address: clip(place.address, 500),
-				note: clip(draft.trim(), 2000)
-			});
-			await writeDown(checkin, accuracy);
-		} catch (err) {
-			errorMessage = describeError('checkin.saveFailed', err);
 		} finally {
-			checkinStep = null;
+			locating = false;
 		}
 	}
 
-	/** Puts a check-in into the diary of its day. */
-	async function writeDown(checkin: CheckinPoint, accuracy?: number) {
-		checkinStep = 'saving';
-		unwritten = { checkin, accuracy };
-		try {
-			const written = await append({ content: draft.trim(), timestamp: checkin.time.slice(11), date: checkin.date, checkin, accuracy });
-			if (written) unwritten = null;
-		} catch (err) {
-			errorMessage = describeError('checkin.notAppended', err);
-		} finally {
-			checkinStep = null;
+	function removePlace() {
+		const saved = place?.saved;
+		place = null;
+		errorMessage = '';
+		focusTextarea();
+		// Checked in by an attempt to send that failed halfway.
+		if (saved) {
+			deleteCheckin(saved.id)
+				.then(() => checkinsRevision.update((revision) => revision + 1))
+				.catch((err) => (errorMessage = describeError('checkin.deleteFailed', err)));
 		}
 	}
 
@@ -341,6 +341,7 @@
 
 	let lastSentDate = $derived(sentNotes.length > 0 ? sentNotes[sentNotes.length - 1].date : todayDate);
 	let trimmedLength = $derived(draft.trim().length);
+	let canSend = $derived(!sending && !locating && (trimmedLength > 0 || !!place));
 	let overlayStyle = $derived(
 		viewportHeight !== null
 			? `height: ${viewportHeight}px; top: ${viewportOffsetTop}px;`
@@ -499,6 +500,33 @@
 					</div>
 				{/if}
 
+				<!-- Place That Goes Out With the Note -->
+				{#if place}
+					<div class="flex items-start gap-2 mx-1 mb-1 pl-3 pr-1.5 py-2 rounded-2xl bg-orange-500/10 border border-orange-500/20">
+						<svg class="w-4 h-4 mt-0.5 flex-shrink-0 text-orange-600 dark:text-orange-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
+						<div class="flex-1 min-w-0">
+							<p class="text-sm font-semibold break-words">{place.name || $t('checkin.untitled')}</p>
+							{#if place.address}<p class="text-xs text-muted-foreground line-clamp-2 break-words">{place.address}</p>{/if}
+							<p class="text-xs text-muted-foreground tabular-nums">
+								{formatCoordinates(place.lat, place.lng)}{#if place.accuracy !== undefined}{' · '}{$t('checkin.accuracy', { meters: Math.max(1, Math.round(place.accuracy)) })}{/if}
+							</p>
+						</div>
+						<button
+							type="button"
+							onclick={removePlace}
+							disabled={sending}
+							title={$t('checkin.remove')}
+							aria-label={$t('checkin.remove')}
+							class="w-8 h-8 flex-shrink-0 inline-flex items-center justify-center rounded-full text-muted-foreground
+								hover:text-foreground hover:bg-orange-500/15 transition-colors disabled:opacity-50"
+						>
+							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+							</svg>
+						</button>
+					</div>
+				{/if}
+
 				<!-- Chat-like Input Row -->
 				<form
 					onsubmit={(e) => {
@@ -515,8 +543,8 @@
 						onkeydown={handleKeydown}
 						oncompositionstart={() => (isComposing = true)}
 						oncompositionend={() => (isComposing = false)}
-						placeholder={$t('quickWrite.placeholder')}
-						readonly={sending || checkinStep === 'saving'}
+						placeholder={$t(place ? 'checkin.notePlaceholder' : 'quickWrite.placeholder')}
+						readonly={sending}
 						rows="1"
 						class="flex-1 resize-none bg-transparent border-0 px-2 py-2.5 text-sm sm:text-[15px] leading-relaxed
 							text-foreground placeholder:text-muted-foreground/70
@@ -525,7 +553,7 @@
 
 					<button
 						type="submit"
-						disabled={sending || !!checkinStep || trimmedLength === 0}
+						disabled={!canSend}
 						title={sending ? $t('quickWrite.sending') : $t('quickWrite.send')}
 						aria-label={sending ? $t('quickWrite.sending') : $t('quickWrite.send')}
 						class="w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center
@@ -548,23 +576,25 @@
 
 				<!-- Check-in and Hint Row -->
 				<div class="flex items-center justify-between gap-2 px-1 pt-1.5 text-[11px] text-muted-foreground">
-					<button
-						type="button"
-						onclick={checkIn}
-						disabled={sending || !!checkinStep}
-						title={$t('checkin.quickTitle')}
-						class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full flex-shrink-0 text-xs font-semibold
-							bg-orange-500/10 text-orange-700 dark:text-orange-300 hover:bg-orange-500/20
-							active:scale-[0.97] transition-all disabled:opacity-60 disabled:active:scale-100"
-					>
-						{#if checkinStep}
-							<span class="w-3.5 h-3.5 rounded-full border-2 border-current border-t-transparent animate-spin" aria-hidden="true"></span>
-							{$t(checkinStep === 'locating' ? 'checkin.locating' : 'checkin.quickSaving')}
-						{:else}
-							<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
-							{$t(unwritten ? 'checkin.retry' : 'checkin.quick')}
-						{/if}
-					</button>
+					{#if !place}
+						<button
+							type="button"
+							onclick={addPlace}
+							disabled={sending || locating}
+							title={$t('checkin.quickTitle')}
+							class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full flex-shrink-0 text-xs font-semibold
+								bg-orange-500/10 text-orange-700 dark:text-orange-300 hover:bg-orange-500/20
+								active:scale-[0.97] transition-all disabled:opacity-60 disabled:active:scale-100"
+						>
+							{#if locating}
+								<span class="w-3.5 h-3.5 rounded-full border-2 border-current border-t-transparent animate-spin" aria-hidden="true"></span>
+								{$t('checkin.locating')}
+							{:else}
+								<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
+								{$t('checkin.quick')}
+							{/if}
+						</button>
+					{/if}
 					{#if sentNotes.length > 0}
 						<a
 							href="/diary/{lastSentDate}"
@@ -590,13 +620,11 @@
 
 {#if picking}
 	<CheckinSheet
-		text={clip(draft.trim(), 2000)}
 		onclose={() => (picking = false)}
-		onsaved={(checkin) => {
+		onpicked={(picked) => {
 			picking = false;
-			// The note may have been changed in the sheet.
-			if (checkin.note !== clip(draft.trim(), 2000)) draft = checkin.note;
-			void writeDown(checkin);
+			place = picked;
+			focusTextarea();
 		}}
 	/>
 {/if}
