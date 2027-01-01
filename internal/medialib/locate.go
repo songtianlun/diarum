@@ -67,7 +67,7 @@ func (l *Locator) Wait() {
 	l.wg.Wait()
 }
 
-// RunAll scans the photos of every user.
+// RunAll scans the photos of every user who did not turn that off.
 func (l *Locator) RunAll(ctx context.Context) {
 	owners, err := l.store.MediaOwners()
 	if err != nil {
@@ -78,7 +78,14 @@ func (l *Locator) RunAll(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		l.RunUser(ctx, owner)
+		enabled, err := l.store.AutoLocate(owner)
+		if err != nil {
+			logger.Error("[PhotoMap] reading the settings of %s failed: %v", owner, err)
+			continue
+		}
+		if enabled {
+			l.RunUser(ctx, owner)
+		}
 	}
 }
 

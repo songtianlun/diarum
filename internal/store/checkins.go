@@ -29,6 +29,10 @@ type Checkin struct {
 	Updated string `json:"updated"`
 }
 
+// SettingPhotoCheckins is whether located photos count as check-ins (on unless
+// turned off). As nothing is stored for them, it works for old photos as well.
+const SettingPhotoCheckins = "checkins.from_photos"
+
 // Where a CheckinPoint comes from.
 const (
 	CheckinManual = "manual"
@@ -104,16 +108,28 @@ func (s *Store) ListCheckins(owner, start, end string) ([]*Checkin, error) {
 	return checkins, rows.Err()
 }
 
+// PhotoCheckins reports whether owner's located photos count as check-ins.
+func (s *Store) PhotoCheckins(owner string) (bool, error) {
+	return s.enabledSetting(owner, SettingPhotoCheckins)
+}
+
 // ListCheckinPoints returns owner's check-ins, located photos included, from
-// start to end like ListCheckins, newest first.
+// start to end like ListCheckins, newest first. Photos are left out for users
+// who turned SettingPhotoCheckins off.
 func (s *Store) ListCheckinPoints(owner, start, end string) ([]CheckinPoint, error) {
 	manual, err := s.ListCheckins(owner, start, end)
 	if err != nil {
 		return nil, err
 	}
-	photos, err := s.MediaPoints(owner)
+	withPhotos, err := s.PhotoCheckins(owner)
 	if err != nil {
 		return nil, err
+	}
+	var photos []MediaPoint
+	if withPhotos {
+		if photos, err = s.MediaPoints(owner); err != nil {
+			return nil, err
+		}
 	}
 	points := make([]CheckinPoint, 0, len(manual)+len(photos))
 	for _, c := range manual {

@@ -43,7 +43,8 @@ func RegisterCheckinRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.Mid
 	group := e.Group("/api/v1/checkins", authMiddleware)
 
 	// ?start= and ?end= (YYYY-MM-DD, inclusive) narrow the list; ?source=
-	// "manual" or "photo" leaves only that kind.
+	// "manual" or "photo" leaves only that kind. There are no photos for users
+	// who turned store.SettingPhotoCheckins off.
 	group.GET("", func(c echo.Context) error {
 		start, end := c.QueryParam("start"), c.QueryParam("end")
 		for _, date := range []string{start, end} {

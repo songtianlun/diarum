@@ -38,7 +38,7 @@ func TestMediaMap(t *testing.T) {
 	if len(result.Points) != 1 || result.Points[0].ID != media.ID || result.Points[0].Lat != 31.2304 || result.Points[0].Live == "" {
 		t.Fatalf("points = %+v", result.Points)
 	}
-	if result.Status.Total != 1 || result.Status.Located != 1 || result.Status.Running {
+	if result.Status.Total != 1 || result.Status.Located != 1 || result.Status.Running || !result.Status.AutoScan || !result.Status.Checkins {
 		t.Fatalf("status = %+v", result.Status)
 	}
 
@@ -54,6 +54,16 @@ func TestMediaMap(t *testing.T) {
 	var status mediaMapStatus
 	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil || status.Located != 1 || status.Failed != 0 {
 		t.Fatalf("status = %s", rec.Body.String())
+	}
+
+	for _, key := range []string{store.SettingAutoLocate, store.SettingPhotoCheckins} {
+		if err := s.SetSetting(user.ID, key, false, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec = performRequest(t, e, http.MethodGet, "/api/v1/media/map/status", nil, nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil || status.AutoScan || status.Checkins {
+		t.Fatalf("status with both settings off = %s", rec.Body.String())
 	}
 
 	s.DB.Close()

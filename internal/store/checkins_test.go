@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/songtianlun/diarum/internal/imaging/exiftest"
@@ -53,6 +54,16 @@ func TestCheckins(t *testing.T) {
 	points, err := s.ListCheckinPoints(user.ID, "", "")
 	if err != nil || len(points) != 4 || points[0].ID != undated.ID || points[0].Date == "" {
 		t.Fatalf("all points: %+v %v", points, err)
+	}
+	if err := s.SetSetting(user.ID, SettingPhotoCheckins, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if manual, err := s.ListCheckinPoints(user.ID, "", ""); err != nil || len(manual) == 0 || len(manual) >= len(points) ||
+		slices.ContainsFunc(manual, func(p CheckinPoint) bool { return p.Source != CheckinManual }) {
+		t.Fatalf("without photos = %+v, %v", manual, err)
+	}
+	if err := s.SetSetting(user.ID, SettingPhotoCheckins, true, false); err != nil {
+		t.Fatal(err)
 	}
 	points, err = s.ListCheckinPoints(user.ID, "2024-05-02", "2024-05-02")
 	if err != nil || len(points) != 2 {
