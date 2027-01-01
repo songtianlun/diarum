@@ -5,16 +5,20 @@ export interface CommandItem {
 	description: string;
 	icon: string;
 	group: string;
+	/** Other words that find it. */
+	keywords?: string;
 	command: (props: { editor: Editor; range: Range }) => void;
 }
 
 export type ImageUploadTrigger = () => void;
 export type GalleryPickerTrigger = () => void;
 export type ImageUrlTrigger = () => void;
+export type CheckinTrigger = () => void;
 
 let imageUploadTrigger: ImageUploadTrigger | null = null;
 let galleryPickerTrigger: GalleryPickerTrigger | null = null;
 let imageUrlTrigger: ImageUrlTrigger | null = null;
+let checkinTrigger: CheckinTrigger | null = null;
 
 export function setImageUploadTrigger(trigger: ImageUploadTrigger | null) {
 	imageUploadTrigger = trigger;
@@ -26,6 +30,10 @@ export function setGalleryPickerTrigger(trigger: GalleryPickerTrigger | null) {
 
 export function setImageUrlTrigger(trigger: ImageUrlTrigger | null) {
 	imageUrlTrigger = trigger;
+}
+
+export function setCheckinTrigger(trigger: CheckinTrigger | null) {
+	checkinTrigger = trigger;
 }
 
 export const getSuggestionItems = (query: string): CommandItem[] => {
@@ -130,6 +138,17 @@ export const getSuggestionItems = (query: string): CommandItem[] => {
 			},
 		},
 		{
+			title: 'Check in',
+			description: 'Insert a place with its map',
+			icon: 'map-pin',
+			group: 'INSERT',
+			keywords: 'checkin location 打卡 位置 地点 地图',
+			command: ({ editor, range }) => {
+				editor.chain().focus().deleteRange(range).run();
+				checkinTrigger?.();
+			},
+		},
+		{
 			title: 'Quote',
 			description: 'Blockquote',
 			icon: 'quote',
@@ -160,6 +179,7 @@ export const getSuggestionItems = (query: string): CommandItem[] => {
 
 	return items.filter((item) =>
 		item.title.toLowerCase().includes(query.toLowerCase()) ||
-		item.description.toLowerCase().includes(query.toLowerCase())
+		item.description.toLowerCase().includes(query.toLowerCase()) ||
+		item.keywords?.includes(query.toLowerCase())
 	);
 };

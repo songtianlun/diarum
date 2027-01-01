@@ -548,6 +548,7 @@
 							<PageFace kind="live" side="right" date={view.date}>
 								{#key view.date}
 									<TiptapEditor
+										date={view.date}
 										content={view.content}
 										bind:selectedContent
 										onChange={handleContentChange}
@@ -627,6 +628,7 @@
 							>
 								{#key view.date}
 									<TiptapEditor
+										date={view.date}
 										content={view.content}
 										bind:selectedContent
 										onChange={handleContentChange}

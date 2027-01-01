@@ -18,6 +18,7 @@
 		focused,
 		restBottom = '1.25rem',
 		onimage,
+		oncheckin,
 		ongallery,
 		onimageurl
 	}: {
@@ -28,6 +29,7 @@
 		/** Distance of the photo button from the bottom of the page. */
 		restBottom?: string;
 		onimage: () => void;
+		oncheckin: () => void;
 		ongallery: () => void;
 		onimageurl: () => void;
 	} = $props();
@@ -93,6 +95,7 @@
 		{ label: $t('editor.quote'), icon: icons.quote, on: active.quote, run: () => run((c) => c.toggleBlockquote()) }
 	]);
 	const inserts = $derived([
+		{ label: $t('checkin.action'), icon: icons.pin, run: oncheckin },
 		{ label: $t('editor.gallery'), icon: icons.gallery, run: ongallery },
 		{ label: $t('editor.imageUrl'), icon: icons.link, run: onimageurl },
 		{ label: $t('editor.codeBlock'), icon: icons.code, run: () => run((c) => c.toggleCodeBlock()) },
@@ -203,6 +206,7 @@
 <script lang="ts" module>
 	const icons = {
 		image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 18l5.2-5a2 2 0 012.7 0L18 19M14 15l1.6-1.5a2 2 0 012.7 0L21 16"/>',
+		pin: '<path d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
 		plus: '<path d="M12 5v14M5 12h14"/>',
 		undo: '<path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 010 11h-3"/>',
 		redo: '<path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 000 11h3"/>',

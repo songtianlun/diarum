@@ -588,6 +588,7 @@
 							<div class="loading">{$t('win95.opening')}</div>
 						{:else}
 							<TiptapEditor
+								{date}
 								{content}
 								bind:selectedContent
 								onChange={handleContentChange}
@@ -765,6 +766,7 @@
 							<div class="loading">{$t('win95.opening')}</div>
 						{:else}
 							<TiptapEditor
+								{date}
 								{content}
 								bind:selectedContent
 								onChange={handleContentChange}

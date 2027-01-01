@@ -1,7 +1,9 @@
 import { Extension } from '@tiptap/core';
-import type { Node } from '@tiptap/pm/model';
+import type { Node, Schema } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import type { Checkin } from '$lib/api/checkins';
+import { formatCoordinates } from '$lib/components/map/photos';
 import { drawSnapshot, type Place } from '$lib/components/map/snapshot';
 
 /**
@@ -24,6 +26,20 @@ export function placeOfLink(href: string): Place | null {
 /** The IDs of the check-ins an entry (HTML) links to. */
 export function checkinsInEntry(html: string): Set<string> {
 	return new Set(Array.from(html.matchAll(/href="\/map\?checkin=([^"&]+)/g), ([, id]) => id));
+}
+
+/** Writes a check-in down for an entry, just like renderCheckinHTML on the server. */
+export function checkinNode(schema: Schema, { id, lat, lng, name, address }: Checkin): Node {
+	const coordinates = formatCoordinates(lat, lng);
+	const label = name || coordinates;
+	const href = `/map?checkin=${encodeURIComponent(id)}&at=${lat},${lng}`;
+	const lines = [schema.text(`📍 ${label}`, [schema.marks.link.create({ href })])];
+	if (address) lines.push(schema.text(address));
+	if (label !== coordinates) lines.push(schema.text(coordinates));
+	return schema.nodes.paragraph.create(
+		null,
+		lines.flatMap((line, index) => (index ? [schema.nodes.hardBreak.create(), line] : [line]))
+	);
 }
 
 const stops = new WeakMap<globalThis.Node, () => void>();
