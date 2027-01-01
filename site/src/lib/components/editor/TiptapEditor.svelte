@@ -28,6 +28,7 @@
 	import { isTouchDevice } from '$lib/utils/touch';
 	import MediaPicker from './MediaPicker.svelte';
 	import ImageUrlDialog from './ImageUrlDialog.svelte';
+	import { CHECKIN_LINK, CheckinMaps } from '$lib/components/checkin/entryMaps';
 	import { UploadQueue, type UploadNotice } from './uploadQueue';
 	import { insertAttrs, type ImageInsert } from './ImageNodeView';
 
@@ -369,7 +370,7 @@
 
 	/** Where a check-in written down in the entry leads, if that was hit. */
 	function checkinLink(event: MouseEvent): string | null {
-		const link = event.target instanceof Element ? event.target.closest('a[href^="/map?checkin="]') : null;
+		const link = event.target instanceof Element ? event.target.closest(CHECKIN_LINK) : null;
 		return link?.getAttribute('href') ?? null;
 	}
 
@@ -407,6 +408,7 @@
 				Link.configure({
 					openOnClick: false,
 				}),
+				CheckinMaps,
 				Underline,
 				Highlight.configure({
 					multicolor: true,

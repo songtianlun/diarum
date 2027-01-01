@@ -6,6 +6,7 @@
 }
 
 /* A little calmer, so that what is on the map stands out. */
+.map-snapshot-tiles,
 .base-map .leaflet-tile-pane {
 	filter: saturate(0.72) brightness(1.03);
 }
@@ -18,6 +19,7 @@
 	mix-blend-mode: normal !important;
 }
 
+.dark .map-snapshot-tiles,
 .dark .base-map .leaflet-tile-pane {
 	filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.88) saturate(0.7);
 }

@@ -2,10 +2,15 @@
 	import { t } from '$lib/i18n';
 	import { checkinsRevision, listCheckins, type CheckinPoint } from '$lib/api/checkins';
 	import { formatClock } from '$lib/components/map/photos';
+	import { mapSnapshot } from '$lib/components/map/snapshot';
+	import { checkinsInEntry } from './entryMaps';
 	import CheckinSheet from './CheckinSheet.svelte';
 
-	/** The places of a diary day, and a button to add one. */
-	let { date, centered = false }: { date: string; centered?: boolean } = $props();
+	/**
+	 * The places of a diary day, and a button to add one. Given the day's
+	 * entry, places it does not show yet get a picture of the map.
+	 */
+	let { date, content, centered = false }: { date: string; content?: string; centered?: boolean } = $props();
 
 	let points = $state.raw<CheckinPoint[]>([]);
 	let adding = $state(false);
@@ -13,6 +18,9 @@
 
 	// The day's story reads forwards.
 	const manual = $derived(points.filter((point) => point.source === 'manual').reverse());
+	const shown = $derived(checkinsInEntry(content ?? ''));
+	const pictured = $derived(content === undefined ? [] : manual.filter((point) => !shown.has(point.id)));
+	const chips = $derived(content === undefined ? manual : manual.filter((point) => shown.has(point.id)));
 	const photos = $derived(points.length - manual.length);
 
 	async function load(day: string) {
@@ -39,8 +47,22 @@
 	});
 </script>
 
+{#if pictured.length}
+	<div class="maps" role="group" aria-label={$t('checkin.ofDay')}>
+		{#each pictured as point (point.id)}
+			<a class="map" href="/map?checkin={encodeURIComponent(point.id)}" title={point.note || $t('photoMap.showOnMap')}>
+				<span class="picture" use:mapSnapshot={{ lat: point.lat, lng: point.lng }}></span>
+				<span class="caption">
+					<strong>{point.name || $t('checkin.untitled')}</strong>
+					<span class="time">{formatClock(point.time)}</span>
+				</span>
+			</a>
+		{/each}
+	</div>
+{/if}
+
 <div class="row" class:centered role="group" aria-label={$t('checkin.ofDay')}>
-	{#each manual as point (point.id)}
+	{#each chips as point (point.id)}
 		<a class="chip" href="/map?checkin={encodeURIComponent(point.id)}" title={point.note || $t('photoMap.showOnMap')}>
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
 			<span class="name">{point.name || $t('checkin.untitled')}</span>
@@ -68,6 +90,61 @@
 {/if}
 
 <style>
+	/* A strip to swipe through, so that many places do not push the entry away. */
+	.maps {
+		display: flex;
+		gap: 10px;
+		margin-bottom: 10px;
+		padding-bottom: 2px;
+		overflow-x: auto;
+		scroll-snap-type: x proximity;
+		scrollbar-width: thin;
+	}
+
+	.map {
+		display: flex;
+		flex: 0 0 min(260px, 78%);
+		flex-direction: column;
+		overflow: hidden;
+		border: 1px solid hsl(var(--border) / 0.7);
+		border-radius: 14px;
+		background: hsl(var(--card));
+		color: hsl(var(--foreground));
+		scroll-snap-align: start;
+		transition: border-color 0.15s ease;
+	}
+
+	.map:hover {
+		border-color: hsl(20 74% 50% / 0.5);
+	}
+
+	.map:focus-visible {
+		outline: 2px solid hsl(var(--ring));
+		outline-offset: -2px;
+	}
+
+	.picture {
+		height: 120px;
+	}
+
+	.caption {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		padding: 7px 12px 8px;
+		font-size: 12px;
+	}
+
+	.caption strong {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		font-size: 13px;
+		font-weight: 600;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
 	.row {
 		display: flex;
 		flex-wrap: wrap;

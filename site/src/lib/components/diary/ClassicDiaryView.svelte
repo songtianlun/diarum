@@ -285,7 +285,7 @@
 					</div>
 				{:else}
 					<OnThisDayHint {date} />
-					<DayCheckins {date} />
+					<DayCheckins {date} {content} />
 					<div class="bg-card rounded-xl shadow-sm border border-border/50 overflow-hidden animate-fade-in">
 						<TiptapEditor
 							{content}

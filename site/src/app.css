@@ -391,7 +391,7 @@
 }
 
 /* A check-in written down in an entry: a button to its place on the map */
-.tiptap-editor-content a[href^='/map?checkin='] {
+.tiptap-editor-content a[href^='/map?checkin=']:not(.checkin-map) {
 	display: inline-flex;
 	align-items: center;
 	max-width: 100%;
@@ -407,7 +407,7 @@
 	user-select: none;
 }
 
-.tiptap-editor-content a[href^='/map?checkin=']::after {
+.tiptap-editor-content a[href^='/map?checkin=']:not(.checkin-map)::after {
 	content: '›';
 	margin-left: 8px;
 	opacity: 0.7;
@@ -415,6 +415,45 @@
 
 .dark .tiptap-editor-content a[href^='/map?checkin='] {
 	color: hsl(24 85% 68%);
+}
+
+/* With its map above, both form a card that leads to the place */
+.tiptap-editor-content .checkin-map {
+	height: clamp(150px, 42vw, 200px);
+	max-width: 480px;
+	margin-top: 0.75em;
+	border: 1px solid hsl(var(--border));
+	border-bottom: 0;
+	border-radius: 14px 14px 0 0;
+	user-select: none;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.tiptap-editor-content .checkin-map:hover {
+	opacity: 1;
+}
+
+.tiptap-editor-content .checkin-text {
+	max-width: 480px;
+	margin-top: 0;
+	margin-bottom: 0.75em;
+	padding: 10px 14px 12px;
+	border: 1px solid hsl(var(--border));
+	border-top: 0;
+	border-radius: 0 0 14px 14px;
+	background: hsl(var(--muted) / 0.45);
+	color: hsl(var(--muted-foreground));
+	font-size: 0.85em;
+	line-height: 1.6;
+}
+
+/* The card is the button now. */
+.tiptap-editor-content .checkin-text a[href^='/map?checkin=']:not(.checkin-map) {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	font-size: 1.15em;
 }
 
 /* Images */
