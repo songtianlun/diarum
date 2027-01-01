@@ -25,6 +25,7 @@ import (
 	"github.com/songtianlun/diarum/internal/backup"
 	"github.com/songtianlun/diarum/internal/config"
 	"github.com/songtianlun/diarum/internal/embedding"
+	"github.com/songtianlun/diarum/internal/geocode"
 	"github.com/songtianlun/diarum/internal/holidays"
 	"github.com/songtianlun/diarum/internal/logger"
 	"github.com/songtianlun/diarum/internal/medialib"
@@ -194,6 +195,12 @@ func run(args []string, stdout io.Writer) error {
 	stopSignals := flushAuditOnSignal(auditLog, visitTracker.Close)
 	defer stopSignals()
 
+	geocoder, err := geocode.New(os.Getenv("DIARUM_GEOCODER_URL"))
+	if err != nil {
+		// Check-ins work without addresses.
+		logger.Error("[checkins] address look-ups are off: %v", err)
+	}
+
 	e := echo.New()
 	// The audit middleware sits outside Recover so panics are recorded as
 	// the 500s they turn into; visit tracking likewise.
@@ -231,7 +238,7 @@ func run(args []string, stdout io.Writer) error {
 	api.RegisterSyncRoutes(e, appStore, authMiddleware, onDiaryChanged)
 	api.RegisterMediaRoutes(e, appStore, authMiddleware)
 	api.RegisterDayRoutes(e, appStore, authMiddleware)
-	api.RegisterCheckinRoutes(e, appStore, authMiddleware)
+	api.RegisterCheckinRoutes(e, appStore, authMiddleware, geocoder)
 	holidayService := holidays.NewService(appStore)
 	holidayService.StartScheduler(context.Background())
 	api.RegisterHolidayRoutes(e, holidayService, authMiddleware)

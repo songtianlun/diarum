@@ -200,6 +200,8 @@ export interface AppendDiaryNoteParams {
 	date: string;
 	content: string;
 	timestamp?: string;
+	/** ID of a check-in to write down below the note, which may then be empty. */
+	checkin?: string;
 }
 
 /**
@@ -221,7 +223,8 @@ export async function appendDiaryNote(params: AppendDiaryNoteParams): Promise<Di
 		body: JSON.stringify({
 			date: params.date,
 			content: params.content,
-			timestamp: params.timestamp ?? ''
+			timestamp: params.timestamp ?? '',
+			checkin: params.checkin ?? ''
 		})
 	});
 

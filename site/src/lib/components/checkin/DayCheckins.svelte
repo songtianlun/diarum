@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { t } from '$lib/i18n';
-	import { listCheckins, type CheckinPoint } from '$lib/api/checkins';
+	import { checkinsRevision, listCheckins, type CheckinPoint } from '$lib/api/checkins';
 	import { formatClock } from '$lib/components/map/photos';
 	import CheckinSheet from './CheckinSheet.svelte';
 
@@ -29,6 +29,14 @@
 		points = [];
 		void load(date);
 	});
+
+	// Checking in from a quick note, for one, adds to the day on screen.
+	let seen = $checkinsRevision;
+	$effect(() => {
+		if ($checkinsRevision === seen) return;
+		seen = $checkinsRevision;
+		void load(date);
+	});
 </script>
 
 <div class="row" class:centered role="group" aria-label={$t('checkin.ofDay')}>
@@ -55,10 +63,7 @@
 	<CheckinSheet
 		{date}
 		onclose={() => (adding = false)}
-		onsaved={() => {
-			adding = false;
-			void load(date);
-		}}
+		onsaved={() => (adding = false)}
 	/>
 {/if}
 

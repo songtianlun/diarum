@@ -271,7 +271,7 @@ func (e *exporter) writeCheckins(out *jsonStream) error {
 			continue
 		}
 		e.stats.Checkins.ShouldExport++
-		if err := out.elem(Checkin{ID: c.ID, Lat: c.Lat, Lng: c.Lng, Time: c.Time, Name: c.Name, Note: c.Note}); err != nil {
+		if err := out.elem(Checkin{ID: c.ID, Lat: c.Lat, Lng: c.Lng, Time: c.Time, Name: c.Name, Address: c.Address, Note: c.Note}); err != nil {
 			return err
 		}
 		e.stats.Checkins.ActualExported++

@@ -86,7 +86,7 @@ func TestAppendQuickNoteHTML(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := appendQuickNoteHTML(tc.existing, tc.note, tc.timestamp)
+			got := appendQuickNoteHTML(tc.existing, tc.note, tc.timestamp, nil)
 			if got != tc.want {
 				t.Fatalf("appendQuickNoteHTML() mismatch:\ngot:  %q\nwant: %q", got, tc.want)
 			}

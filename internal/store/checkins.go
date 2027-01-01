@@ -20,8 +20,10 @@ type Checkin struct {
 	// like a photo's Taken.
 	Time string `json:"time"`
 	// Date is the day of Time, and so the diary entry the check-in is with.
-	Date    string `json:"date"`
-	Name    string `json:"name"`
+	Date string `json:"date"`
+	Name string `json:"name"`
+	// Address is what a map service calls the place; empty when unknown.
+	Address string `json:"address"`
 	Note    string `json:"note"`
 	Created string `json:"created"`
 	Updated string `json:"updated"`
@@ -44,6 +46,7 @@ type CheckinPoint struct {
 func migrateCheckinSchema(db *sql.DB) error {
 	for _, statement := range []string{
 		`CREATE TABLE IF NOT EXISTS checkins (
+			address TEXT DEFAULT '' NOT NULL,
 			created TEXT NOT NULL,
 			id TEXT PRIMARY KEY NOT NULL,
 			lat REAL NOT NULL,
@@ -61,14 +64,20 @@ func migrateCheckinSchema(db *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	// Check-ins had no address at first.
+	exists, err := columnExists(db, "checkins", "address")
+	if err != nil || exists {
+		return err
+	}
+	_, err = db.Exec(`ALTER TABLE checkins ADD COLUMN address TEXT DEFAULT '' NOT NULL`)
+	return err
 }
 
-const checkinColumns = `id, owner, lat, lng, time, substr(time, 1, 10), name, note, created, updated`
+const checkinColumns = `id, owner, lat, lng, time, substr(time, 1, 10), name, address, note, created, updated`
 
 func scanCheckin(row rowScanner) (*Checkin, error) {
 	c := &Checkin{}
-	if err := row.Scan(&c.ID, &c.Owner, &c.Lat, &c.Lng, &c.Time, &c.Date, &c.Name, &c.Note, &c.Created, &c.Updated); err != nil {
+	if err := row.Scan(&c.ID, &c.Owner, &c.Lat, &c.Lng, &c.Time, &c.Date, &c.Name, &c.Address, &c.Note, &c.Created, &c.Updated); err != nil {
 		return nil, err
 	}
 	return c, nil
@@ -154,13 +163,13 @@ func (s *Store) SaveCheckin(c *Checkin) (*Checkin, error) {
 		if id, err = GenerateID(); err != nil {
 			return nil, err
 		}
-		if _, err := s.DB.Exec(`INSERT INTO checkins(id, owner, lat, lng, time, name, note, created, updated) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, c.Owner, c.Lat, c.Lng, c.Time, c.Name, c.Note, now, now); err != nil {
+		if _, err := s.DB.Exec(`INSERT INTO checkins(id, owner, lat, lng, time, name, address, note, created, updated) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, c.Owner, c.Lat, c.Lng, c.Time, c.Name, c.Address, c.Note, now, now); err != nil {
 			return nil, err
 		}
 	} else {
-		result, err := s.DB.Exec(`UPDATE checkins SET lat = ?, lng = ?, time = ?, name = ?, note = ?, updated = ? WHERE owner = ? AND id = ?`,
-			c.Lat, c.Lng, c.Time, c.Name, c.Note, now, c.Owner, id)
+		result, err := s.DB.Exec(`UPDATE checkins SET lat = ?, lng = ?, time = ?, name = ?, address = ?, note = ?, updated = ? WHERE owner = ? AND id = ?`,
+			c.Lat, c.Lng, c.Time, c.Name, c.Address, c.Note, now, c.Owner, id)
 		if err != nil {
 			return nil, err
 		}

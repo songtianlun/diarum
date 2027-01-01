@@ -1,4 +1,6 @@
 import { pb } from './client';
+import { writable } from 'svelte/store';
+import { getIntlLocale } from '$lib/i18n';
 import type { PhotoPoint } from './photoMap';
 
 /** A place the user checked in at. */
@@ -12,6 +14,8 @@ export interface Checkin {
 	/** The day (YYYY-MM-DD) it belongs to. */
 	date: string;
 	name: string;
+	/** What a map service calls the place; '' when unknown. */
+	address: string;
 	note: string;
 	created: string;
 	updated: string;
@@ -29,8 +33,12 @@ export interface CheckinInput {
 	/** Local time; left out, an existing check-in keeps its own. */
 	time?: string;
 	name: string;
+	address: string;
 	note: string;
 }
+
+/** Goes up whenever a check-in is made, for lists of them to refresh. */
+export const checkinsRevision = writable(0);
 
 async function request<T>(path = '', method = 'GET', body?: unknown): Promise<T> {
 	const response = await fetch(`/api/v1/checkins${path}`, {
@@ -53,8 +61,15 @@ export async function listCheckins(day = ''): Promise<CheckinPoint[]> {
 	return (await request<{ checkins: CheckinPoint[] }>(query)).checkins;
 }
 
-export function createCheckin(input: CheckinInput): Promise<CheckinPoint> {
-	return request('', 'POST', input);
+/** What the place is called; both are empty when nobody knows. */
+export function lookupPlace(lat: number, lng: number): Promise<{ name: string; address: string }> {
+	return request('/place', 'POST', { lat, lng, lang: getIntlLocale() });
+}
+
+export async function createCheckin(input: CheckinInput): Promise<CheckinPoint> {
+	const saved = await request<CheckinPoint>('', 'POST', input);
+	checkinsRevision.update((revision) => revision + 1);
+	return saved;
 }
 
 export function updateCheckin(id: string, input: CheckinInput): Promise<CheckinPoint> {

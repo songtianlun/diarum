@@ -57,6 +57,9 @@ func RegisterDiaryRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.Middl
 			Date      string `json:"date"`
 			Content   string `json:"content"`
 			Timestamp string `json:"timestamp"`
+			// Checkin is the ID of a check-in to write down below the note,
+			// which may then be empty.
+			Checkin string `json:"checkin"`
 		}
 		if err := c.Bind(&body); err != nil {
 			return badRequest("Invalid request body", err)
@@ -68,12 +71,19 @@ func RegisterDiaryRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.Middl
 		if _, err := time.Parse(dateLayout, body.Date); err != nil {
 			return badRequest("invalid date", err)
 		}
-		if strings.TrimSpace(body.Content) == "" {
+		if strings.TrimSpace(body.Content) == "" && body.Checkin == "" {
 			return badRequest("content is required", nil)
+		}
+		var checkin *store.Checkin
+		if body.Checkin != "" {
+			var err error
+			if checkin, err = s.GetCheckin(user.ID, body.Checkin); err != nil {
+				return checkinError(err, "Failed to load check-in")
+			}
 		}
 
 		before, diary, _, err := s.AppendDiary(user.ID, body.Date, func(existing string) string {
-			return appendQuickNoteHTML(existing, body.Content, body.Timestamp)
+			return appendQuickNoteHTML(existing, body.Content, body.Timestamp, checkin)
 		})
 		if err != nil {
 			return serverError("Failed to append diary", err)

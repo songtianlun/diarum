@@ -13,7 +13,7 @@ func TestCheckinsRoundTrip(t *testing.T) {
 	src := newStore(t)
 	user := newUser(t, src)
 	for _, c := range []store.Checkin{
-		{Lat: 31.230416, Lng: 121.473701, Time: "2024-05-01 10:20:30", Name: "Bund", Note: "windy"},
+		{Lat: 31.230416, Lng: 121.473701, Time: "2024-05-01 10:20:30", Name: "Bund", Address: "Shanghai", Note: "windy"},
 		{Lat: 0, Lng: 0, Time: "2020-01-01 00:00:00"},
 	} {
 		c.Owner = user.ID
@@ -46,7 +46,7 @@ func TestCheckinsRoundTrip(t *testing.T) {
 		t.Fatalf("import: %+v %v", imported, err)
 	}
 	list, _ := dst.ListCheckins(other.ID, "", "")
-	if len(list) != 2 || list[0].Name != "Bund" || list[0].Note != "windy" || list[0].Lat != 31.230416 || list[0].Time != "2024-05-01 10:20:30" {
+	if len(list) != 2 || list[0].Name != "Bund" || list[0].Address != "Shanghai" || list[0].Note != "windy" || list[0].Lat != 31.230416 || list[0].Time != "2024-05-01 10:20:30" {
 		t.Fatalf("imported: %+v", list)
 	}
 	again, err := Import(context.Background(), dst, other.ID, zipReader(t, data))

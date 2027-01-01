@@ -1,9 +1,14 @@
 package api
 
 import (
+	"fmt"
 	"html"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/songtianlun/diarum/internal/store"
 )
 
 var (
@@ -26,7 +31,7 @@ var (
 )
 
 // appendQuickNoteHTML appends a plain-text quick note (with optional HH:MM:SS
-// timestamp) to the bottom of an existing diary's HTML content.
+// timestamp and check-in) to the bottom of an existing diary's HTML content.
 //
 // Smart divider rules:
 //   - Trailing empty paragraphs and whitespace are cleared from existing content.
@@ -36,8 +41,11 @@ var (
 //   - Otherwise a leading <hr> separates existing content from the new note.
 //   - The result always ends with a trailing <hr> followed by an empty
 //     paragraph (<p></p>) so the editor has a ready blank line beneath it.
-func appendQuickNoteHTML(existing, noteText, timestamp string) string {
+func appendQuickNoteHTML(existing, noteText, timestamp string, checkin *store.Checkin) string {
 	noteBlock := renderQuickNoteHTML(noteText, timestamp)
+	if checkin != nil {
+		noteBlock = strings.TrimPrefix(noteBlock+"\n"+renderCheckinHTML(checkin), "\n")
+	}
 	trimmed := trimTrailingEmptyDiaryHTML(existing)
 
 	if isEffectivelyEmptyDiaryHTML(trimmed) {
@@ -73,6 +81,39 @@ func renderQuickNoteHTML(noteText, timestamp string) string {
 	}
 
 	return strings.Join(parts, "\n")
+}
+
+// renderCheckinHTML writes a check-in down: a link to it on the map, which the
+// editor shows as a button, then its address and coordinates. The link also
+// says where that is, for when the check-in is gone or has been imported
+// under another ID.
+func renderCheckinHTML(c *store.Checkin) string {
+	coordinates := formatCoordinates(c.Lat, c.Lng)
+	label := c.Name
+	if label == "" {
+		label = coordinates
+	}
+	href := "/map?checkin=" + url.QueryEscape(c.ID) + "&at=" + strconv.FormatFloat(c.Lat, 'f', -1, 64) + "," + strconv.FormatFloat(c.Lng, 'f', -1, 64)
+	lines := []string{`<a href="` + html.EscapeString(href) + `">📍 ` + html.EscapeString(label) + `</a>`}
+	if c.Address != "" {
+		lines = append(lines, html.EscapeString(c.Address))
+	}
+	if label != coordinates {
+		lines = append(lines, coordinates)
+	}
+	return "<p>" + strings.Join(lines, "<br>") + "</p>"
+}
+
+// formatCoordinates writes "31.23042° N, 121.47370° E".
+func formatCoordinates(lat, lng float64) string {
+	northSouth, eastWest := "N", "E"
+	if lat < 0 {
+		lat, northSouth = -lat, "S"
+	}
+	if lng < 0 {
+		lng, eastWest = -lng, "W"
+	}
+	return fmt.Sprintf("%.5f° %s, %.5f° %s", lat, northSouth, lng, eastWest)
 }
 
 // trimTrailingEmptyDiaryHTML removes trailing whitespace and trailing empty

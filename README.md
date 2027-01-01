@@ -58,7 +58,7 @@ Try Diarum without installation:
 - 🔗 **Memos Webhook Sync** - Receive Memos create, update, and delete webhook events and sync them into the diary entry for the memo creation date
 - 🔒 **Self-Hosted** - Complete control over your personal data
 - 🚀 **Easy Deployment** - Single binary with embedded frontend, deploy anywhere
-- 📍 **Check-ins & Map** - Check in where you are, or at any spot you pick on the map, and find it with that day's diary. Photos that know where they were taken are check-ins too: everything is on one map, with a time filter. Locations are read from the photos' EXIF data on your own server; only the map tiles come from OpenStreetMap or Amap, requested by your browser
+- 📍 **Check-ins & Map** - Check in where you are, or at any spot you pick on the map, and find it with that day's diary. A quick note can check in with one tap: the time, address and coordinates go into the entry, with a button that opens the place on the map. Photos that know where they were taken are check-ins too: everything is on one map, with a time filter. Locations are read from the photos' EXIF data on your own server; the map tiles come from OpenStreetMap or Amap, requested by your browser, and the addresses of check-ins from OpenStreetMap's Nominatim, asked by your server (see `DIARUM_GEOCODER_URL`)
 - 💾 **Native SQLite Backend** - Built-in user system, local media storage, and automatic legacy data migration
 - 🔧 **Configurable** - Flexible data directory configuration via environment variables or CLI flags
 - 🛡️ **Admin Console & Audit Log** - System statistics, user management and an audit log of every API call, with S3 archiving
@@ -137,6 +137,7 @@ You can configure the data directory in three ways (in order of priority):
 #### Docker Environment Variables
 
 - `DIARUM_DATA_PATH`: Set the data directory path (default: `/app/data`)
+- `DIARUM_GEOCODER_URL`: Where the addresses of check-ins are looked up: the reverse endpoint of a Nominatim server (default: `https://nominatim.openstreetmap.org/reverse`), or `off` to never send a check-in's coordinates to one
 
 #### Single Sign-On (OpenID Connect)
 
@@ -391,6 +392,7 @@ docker compose up -d
 #### Docker 环境变量
 
 - `DIARUM_DATA_PATH`：设置数据目录路径（默认：`/app/data`）
+- `DIARUM_GEOCODER_URL`：查询打卡地址所用的 Nominatim 服务的 reverse 接口（默认：`https://nominatim.openstreetmap.org/reverse`）；设为 `off` 则不会向其发送打卡坐标
 
 #### 单点登录（OpenID Connect）
 

@@ -125,12 +125,13 @@ type Milestone struct {
 }
 
 type Checkin struct {
-	ID   string  `json:"id"`
-	Lat  float64 `json:"lat"`
-	Lng  float64 `json:"lng"`
-	Time string  `json:"time"`
-	Name string  `json:"name,omitempty"`
-	Note string  `json:"note,omitempty"`
+	ID      string  `json:"id"`
+	Lat     float64 `json:"lat"`
+	Lng     float64 `json:"lng"`
+	Time    string  `json:"time"`
+	Name    string  `json:"name,omitempty"`
+	Address string  `json:"address,omitempty"`
+	Note    string  `json:"note,omitempty"`
 }
 
 type ExportStats struct {
