@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { Editor } from '@tiptap/core';
 	import StarterKit from '@tiptap/starter-kit';
 	import Placeholder from '@tiptap/extension-placeholder';
@@ -366,6 +367,12 @@
 		showCommandMenu(editor, addButtonEl);
 	}
 
+	/** Where a check-in written down in the entry leads, if that was hit. */
+	function checkinLink(event: MouseEvent): string | null {
+		const link = event.target instanceof Element ? event.target.closest('a[href^="/map?checkin="]') : null;
+		return link?.getAttribute('href') ?? null;
+	}
+
 	onMount(() => {
 		// Register image upload trigger for slash commands
 		setImageUploadTrigger(handleSlashImage);
@@ -429,6 +436,22 @@
 				...(touch ? { scrollThreshold: { top: 56, right: 0, bottom: 72, left: 0 }, scrollMargin: { top: 64, right: 0, bottom: 80, left: 0 } } : {}),
 				handlePaste,
 				handleDrop,
+				handleDOMEvents: {
+					// Pressing a check-in's button must not open the keyboard.
+					mousedown: (_view, event) => {
+						if (event.button !== 0 || !checkinLink(event)) return false;
+						event.preventDefault();
+						return true;
+					},
+					click: (_view, event) => {
+						const href = checkinLink(event);
+						if (!href) return false;
+						event.preventDefault();
+						if (event.ctrlKey || event.metaKey) window.open(href, '_blank', 'noopener');
+						else void goto(href);
+						return true;
+					},
+				},
 				attributes: {
 					class: 'tiptap-editor-content',
 				},

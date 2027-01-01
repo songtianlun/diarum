@@ -15,6 +15,7 @@ export interface MapCheckin {
 	/** Local time ("2024-05-01 10:20:30"). */
 	time: string;
 	name: string;
+	address: string;
 	note: string;
 }
 
@@ -23,8 +24,8 @@ export type MapSpot = MapPhoto | MapCheckin;
 
 export function toMapSpot(point: CheckinPoint): MapSpot {
 	if (point.photo) return toMapPhoto(point.photo);
-	const { id, lat, lng, date, time, name, note } = point;
-	return { kind: 'checkin', id, lat, lng, day: date, time, name, note };
+	const { id, lat, lng, date, time, name, address, note } = point;
+	return { kind: 'checkin', id, lat, lng, day: date, time, name, address, note };
 }
 
 /** A located photo, ready to show. */
@@ -104,7 +105,7 @@ export function daySpan(photos: { day: string }[]): { from: string; to: string }
 	return { from, to };
 }
 
-/** "31.2304° N, 121.4737° E" */
+/** "31.23042° N, 121.47370° E" */
 export function formatCoordinates(lat: number, lng: number): string {
-	return `${Math.abs(lat).toFixed(4)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lng).toFixed(4)}° ${lng < 0 ? 'W' : 'E'}`;
+	return `${Math.abs(lat).toFixed(5)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lng).toFixed(5)}° ${lng < 0 ? 'W' : 'E'}`;
 }

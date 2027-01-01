@@ -92,3 +92,18 @@ func TestCheckins(t *testing.T) {
 		t.Fatal("migrateCheckinSchema on closed store")
 	}
 }
+
+func TestMigrateCheckinAddress(t *testing.T) {
+	s := newTestStore(t)
+	if _, err := s.DB.Exec(`ALTER TABLE checkins DROP COLUMN address`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := migrateCheckinSchema(s.DB); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if exists, err := columnExists(s.DB, "checkins", "address"); err != nil || !exists {
+		t.Fatalf("address column: %v %v", exists, err)
+	}
+}

@@ -31,7 +31,15 @@ export const checkinEn = {
 	deleteFailed: "Couldn't delete the check-in",
 	ofDay: 'Check-ins of the day',
 	photos: '{count} photo spots',
-	photosOne: '1 photo spot'
+	photosOne: '1 photo spot',
+	gone: 'This check-in no longer exists. Here is where it was.',
+	quick: 'Check in here',
+	quickTitle: 'Check in where you are and add it to today’s diary',
+	quickSaving: 'Checking in…',
+	retry: 'Add to diary again',
+	notAppended: 'Checked in, but it could not be added to the diary',
+	viewOnMap: 'View on map',
+	accuracy: 'within {meters} m'
 };
 
 export const checkinZh: typeof checkinEn = {
@@ -66,5 +74,13 @@ export const checkinZh: typeof checkinEn = {
 	deleteFailed: '打卡删除失败',
 	ofDay: '当日打卡',
 	photos: '{count} 个照片打卡点',
-	photosOne: '1 个照片打卡点'
+	photosOne: '1 个照片打卡点',
+	gone: '该打卡已不存在，这是当时的位置。',
+	quick: '在此打卡',
+	quickTitle: '在当前位置打卡，并写入今天的日记',
+	quickSaving: '正在打卡…',
+	retry: '重新写入日记',
+	notAppended: '已打卡，但没能写入日记',
+	viewOnMap: '在地图中查看',
+	accuracy: '精度约 {meters} 米'
 };

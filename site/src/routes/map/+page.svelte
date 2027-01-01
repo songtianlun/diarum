@@ -93,7 +93,8 @@
 
 	/**
 	 * Links from elsewhere: /map?photo=<id> (library) and ?checkin=<id> open
-	 * on that spot, ?day=<date> (diary) on everything of that day.
+	 * on that spot (&at=<lat>,<lng> says where a check-in was, in case it is
+	 * gone or was imported under another ID), ?day=<date> (diary) on everything of that day.
 	 */
 	function focusLinked() {
 		const params = page.url.searchParams;
@@ -104,8 +105,18 @@
 			return;
 		}
 		const id = params.get('photo') ?? params.get('checkin');
-		const spot = id && spots.find((candidate) => candidate.id === id);
-		if (!spot) return;
+		const at = params.get('at')?.split(',').map(Number) ?? [];
+		const [lat, lng] = at;
+		const located = at.length === 2 && at.every(Number.isFinite) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+		const spot =
+			spots.find((candidate) => candidate.id === id) ??
+			(located && spots.find((candidate) => candidate.kind === 'checkin' && Math.abs(candidate.lat - lat) < 1e-5 && Math.abs(candidate.lng - lng) < 1e-5));
+		if (!spot) {
+			if (!located) return;
+			initialView = { lat, lng, zoom: FOCUS_ZOOM };
+			say($t('checkin.gone'));
+			return;
+		}
 		initialView = { lat: spot.lat, lng: spot.lng, zoom: FOCUS_ZOOM };
 		reveal(spot);
 	}
@@ -182,11 +193,15 @@
 		reveal(spot);
 		map?.show(spot);
 		if (isNew) {
-			toast = $t('checkin.saved');
-			clearTimeout(toastTimer);
-			toastTimer = setTimeout(() => (toast = ''), 2500);
+			say($t('checkin.saved'));
 		}
 		await load();
+	}
+
+	function say(message: string) {
+		toast = message;
+		clearTimeout(toastTimer);
+		toastTimer = setTimeout(() => (toast = ''), 2500);
 	}
 
 	function onDeleted() {

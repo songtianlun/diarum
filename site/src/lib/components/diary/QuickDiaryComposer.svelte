@@ -2,7 +2,11 @@
 	import { onMount, onDestroy, tick, flushSync } from 'svelte';
 	import type { Diary } from '$lib/api/client';
 	import { appendDiaryNote } from '$lib/api/diaries';
-	import { formatShortDate, getToday } from '$lib/utils/date';
+	import { createCheckin, lookupPlace, type CheckinPoint } from '$lib/api/checkins';
+	import CheckinSheet from '$lib/components/checkin/CheckinSheet.svelte';
+	import { formatCoordinates } from '$lib/components/map/photos';
+	import { formatDate, formatShortDate, getToday } from '$lib/utils/date';
+	import { currentPosition, type Position } from '$lib/utils/geolocation';
 	import { initDiaryCache, hasDirtyCache, forceSyncNow } from '$lib/stores/diaryCache';
 	import { t } from '$lib/i18n';
 
@@ -11,6 +15,9 @@
 		content: string;
 		timestamp: string;
 		date: string;
+		checkin?: CheckinPoint;
+		/** Metres. */
+		accuracy?: number;
 	}
 
 	let {
@@ -31,6 +38,11 @@
 	let liveTime = $state(formatClock(new Date()));
 	let todayDate = $state(getToday());
 	let sentNotes = $state<SentNote[]>([]);
+	let checkinStep = $state<'locating' | 'saving' | null>(null);
+	/** Picking the spot by hand, as the browser would not tell. */
+	let picking = $state(false);
+	/** Checked in, but not in the diary yet: tried again without a second check-in. */
+	let unwritten = $state.raw<{ checkin: CheckinPoint; accuracy?: number } | null>(null);
 	let isComposing = $state(false);
 	let isCoarsePointer = $state(false);
 	let viewportHeight = $state<number | null>(null);
@@ -157,7 +169,7 @@
 
 	async function handleSubmit() {
 		const text = draft.trim();
-		if (!text || sending) return;
+		if (!text || sending || checkinStep) return;
 
 		sending = true;
 		errorMessage = '';
@@ -165,50 +177,111 @@
 		const now = new Date();
 		const targetDate = getToday();
 		const timestamp = includeTimestamp ? formatClock(now) : '';
-		todayDate = targetDate;
 
 		try {
-			// Flush any unsynced local draft for today before appending on the server
-			// so quick notes never race with or bypass pending local edits.
-			if (hasDirtyCache(targetDate)) {
-				const synced = await forceSyncNow();
-				if (!synced) {
-					errorMessage = $t('quickWrite.unsyncedError');
-					return;
-				}
-			}
-
-			const diary = await appendDiaryNote({
-				date: targetDate,
-				content: text,
-				timestamp
-			});
-
-			sentNotes = [
-				...sentNotes,
-				{
-					id: nextNoteId++,
-					content: text,
-					timestamp,
-					date: targetDate
-				}
-			];
-			draft = '';
-			sending = false;
-
-			await tick();
-			resizeTextarea();
-			if (feedEl) {
-				feedEl.scrollTop = feedEl.scrollHeight;
-			}
+			if (!(await append({ content: text, timestamp, date: targetDate }))) return;
 			focusTextarea();
-			onAppended?.(diary);
 		} catch (err) {
-			const msg = err instanceof Error && err.message ? err.message : '';
-			errorMessage = msg ? `${$t('quickWrite.sendFailed')}: ${msg}` : $t('quickWrite.sendFailed');
+			errorMessage = describeError('quickWrite.sendFailed', err);
 		} finally {
 			sending = false;
 		}
+	}
+
+	function describeError(key: string, err: unknown): string {
+		const msg = err instanceof Error && err.message ? err.message : '';
+		return msg ? `${$t(key)}: ${msg}` : $t(key);
+	}
+
+	/** Adds a note to its day's diary; false when local edits stand in the way. */
+	async function append(note: Omit<SentNote, 'id'>): Promise<boolean> {
+		todayDate = note.date;
+		// Flush any unsynced local draft for the day before appending on the server
+		// so quick notes never race with or bypass pending local edits.
+		if (hasDirtyCache(note.date) && !(await forceSyncNow())) {
+			errorMessage = $t('quickWrite.unsyncedError');
+			return false;
+		}
+
+		const diary = await appendDiaryNote({
+			date: note.date,
+			content: note.content,
+			timestamp: note.timestamp,
+			checkin: note.checkin?.id
+		});
+
+		sentNotes = [...sentNotes, { id: nextNoteId++, ...note }];
+		draft = '';
+		// A read-only field does not take the focus back.
+		sending = false;
+		await tick();
+		resizeTextarea();
+		if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
+		onAppended?.(diary);
+		return true;
+	}
+
+	/** Checks in where the person is, with the draft as the note. */
+	async function checkIn() {
+		if (sending || checkinStep) return;
+		errorMessage = '';
+		if (unwritten) {
+			await writeDown(unwritten.checkin, unwritten.accuracy);
+			return;
+		}
+		checkinStep = 'locating';
+		let position: Position;
+		try {
+			position = await currentPosition();
+		} catch {
+			// The sheet says why, and lets the spot be picked on the map.
+			checkinStep = null;
+			if (open) picking = true;
+			return;
+		}
+		// Closed meanwhile: the person thought better of it.
+		if (!open) {
+			checkinStep = null;
+			return;
+		}
+		checkinStep = 'saving';
+		try {
+			const { lat, lng, accuracy } = position;
+			const place = await lookupPlace(lat, lng).catch(() => ({ name: '', address: '' }));
+			const now = new Date();
+			const checkin = await createCheckin({
+				lat,
+				lng,
+				time: `${formatDate(now)} ${formatClock(now)}`,
+				name: clip(place.name, 100),
+				address: clip(place.address, 500),
+				note: clip(draft.trim(), 2000)
+			});
+			await writeDown(checkin, accuracy);
+		} catch (err) {
+			errorMessage = describeError('checkin.saveFailed', err);
+		} finally {
+			checkinStep = null;
+		}
+	}
+
+	/** Puts a check-in into the diary of its day. */
+	async function writeDown(checkin: CheckinPoint, accuracy?: number) {
+		checkinStep = 'saving';
+		unwritten = { checkin, accuracy };
+		try {
+			const written = await append({ content: draft.trim(), timestamp: checkin.time.slice(11), date: checkin.date, checkin, accuracy });
+			if (written) unwritten = null;
+		} catch (err) {
+			errorMessage = describeError('checkin.notAppended', err);
+		} finally {
+			checkinStep = null;
+		}
+	}
+
+	/** Cuts text to what the server takes, counting characters like it does. */
+	function clip(text: string, length: number): string {
+		return [...text].slice(0, length).join('');
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
@@ -227,7 +300,7 @@
 	}
 
 	function handleWindowKeydown(event: KeyboardEvent) {
-		if (!open) return;
+		if (!open || picking) return;
 		if (event.key === 'Escape' && !event.isComposing && !isComposing) {
 			event.preventDefault();
 			closeComposer();
@@ -330,7 +403,26 @@
 					{#each sentNotes as note (note.id)}
 						<div class="flex justify-end quick-bubble-in">
 							<div class="max-w-[88%] sm:max-w-[80%] rounded-2xl rounded-br-md bg-card/95 border border-border/70 shadow-md px-4 py-2.5 text-foreground">
-								<p class="text-sm leading-relaxed whitespace-pre-wrap break-words">{note.content}</p>
+								{#if note.content}<p class="text-sm leading-relaxed whitespace-pre-wrap break-words">{note.content}</p>{/if}
+								{#if note.checkin}
+									{@const { id, lat, lng, name, address } = note.checkin}
+									<div class="space-y-1" class:mt-2={!!note.content}>
+										<p class="flex items-start gap-1.5 text-sm font-semibold break-words">
+											<svg class="w-4 h-4 mt-0.5 flex-shrink-0 text-orange-600 dark:text-orange-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
+											<span class="min-w-0">{name || $t('checkin.untitled')}</span>
+										</p>
+										{#if address}<p class="text-xs text-muted-foreground break-words">{address}</p>{/if}
+										<p class="text-xs text-muted-foreground tabular-nums">
+											{formatCoordinates(lat, lng)}{#if note.accuracy !== undefined}{' · '}{$t('checkin.accuracy', { meters: Math.max(1, Math.round(note.accuracy)) })}{/if}
+										</p>
+										<a
+											href="/map?checkin={encodeURIComponent(id)}"
+											onclick={closeComposer}
+											class="inline-flex items-center gap-1 h-8 mt-1 px-3 rounded-full text-xs font-semibold
+												bg-orange-500/10 text-orange-700 dark:text-orange-300 hover:bg-orange-500/20 transition-colors"
+										>{$t('checkin.viewOnMap')} ›</a>
+									</div>
+								{/if}
 								<div class="mt-1.5 flex items-center justify-end gap-2 text-[11px] text-muted-foreground">
 									{#if note.timestamp}
 										<span class="font-mono tabular-nums">{note.timestamp}</span>
@@ -424,7 +516,7 @@
 						oncompositionstart={() => (isComposing = true)}
 						oncompositionend={() => (isComposing = false)}
 						placeholder={$t('quickWrite.placeholder')}
-						readonly={sending}
+						readonly={sending || checkinStep === 'saving'}
 						rows="1"
 						class="flex-1 resize-none bg-transparent border-0 px-2 py-2.5 text-sm sm:text-[15px] leading-relaxed
 							text-foreground placeholder:text-muted-foreground/70
@@ -433,7 +525,7 @@
 
 					<button
 						type="submit"
-						disabled={sending || trimmedLength === 0}
+						disabled={sending || !!checkinStep || trimmedLength === 0}
 						title={sending ? $t('quickWrite.sending') : $t('quickWrite.send')}
 						aria-label={sending ? $t('quickWrite.sending') : $t('quickWrite.send')}
 						class="w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center
@@ -454,8 +546,25 @@
 					</button>
 				</form>
 
-				<!-- Bottom Hint Row -->
-				<div class="flex items-center justify-between gap-2 px-2 pt-1.5 text-[11px] text-muted-foreground">
+				<!-- Check-in and Hint Row -->
+				<div class="flex items-center justify-between gap-2 px-1 pt-1.5 text-[11px] text-muted-foreground">
+					<button
+						type="button"
+						onclick={checkIn}
+						disabled={sending || !!checkinStep}
+						title={$t('checkin.quickTitle')}
+						class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full flex-shrink-0 text-xs font-semibold
+							bg-orange-500/10 text-orange-700 dark:text-orange-300 hover:bg-orange-500/20
+							active:scale-[0.97] transition-all disabled:opacity-60 disabled:active:scale-100"
+					>
+						{#if checkinStep}
+							<span class="w-3.5 h-3.5 rounded-full border-2 border-current border-t-transparent animate-spin" aria-hidden="true"></span>
+							{$t(checkinStep === 'locating' ? 'checkin.locating' : 'checkin.quickSaving')}
+						{:else}
+							<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>
+							{$t(unwritten ? 'checkin.retry' : 'checkin.quick')}
+						{/if}
+					</button>
 					{#if sentNotes.length > 0}
 						<a
 							href="/diary/{lastSentDate}"
@@ -477,6 +586,19 @@
 			</div>
 		</div>
 	</div>
+{/if}
+
+{#if picking}
+	<CheckinSheet
+		text={clip(draft.trim(), 2000)}
+		onclose={() => (picking = false)}
+		onsaved={(checkin) => {
+			picking = false;
+			// The note may have been changed in the sheet.
+			if (checkin.note !== clip(draft.trim(), 2000)) draft = checkin.note;
+			void writeDown(checkin);
+		}}
+	/>
 {/if}
 
 <style>

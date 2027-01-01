@@ -2,7 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { t } from '$lib/i18n';
-	import { createCheckin, updateCheckin, type CheckinPoint } from '$lib/api/checkins';
+	import { createCheckin, lookupPlace, updateCheckin, type CheckinPoint } from '$lib/api/checkins';
 	import { formatCoordinates, formatTaken, type MapCheckin } from '$lib/components/map/photos';
 	import type { MapView } from '$lib/components/map/PhotoMap.svelte';
 	import Sheet from '$lib/components/days/Sheet.svelte';
@@ -15,6 +15,7 @@
 		checkin = null,
 		date = '',
 		view = null,
+		text = '',
 		onclose,
 		onsaved
 	}: {
@@ -24,6 +25,8 @@
 		date?: string;
 		/** Where the map opens until the location is known. */
 		view?: MapView | null;
+		/** What a new check-in's note starts out as. */
+		text?: string;
 		onclose: () => void;
 		onsaved: (saved: CheckinPoint) => void;
 	} = $props();
@@ -40,7 +43,13 @@
 	let request = 0;
 
 	let name = $state(seed?.name ?? '');
-	let note = $state(seed?.note ?? '');
+	let note = $state(seed?.note ?? untrack(() => text));
+	let address = $state(seed?.address ?? '');
+	/** The name filled in for the person; one they typed is left alone. */
+	let suggested = '';
+	let lookup: Promise<void> | undefined;
+	let lookups = 0;
+	let lookupTimer: ReturnType<typeof setTimeout> | undefined;
 	let advanced = $state(false);
 	/** The time picked by hand, "2024-05-01T10:20"; '' leaves the default. */
 	let time = $state('');
@@ -70,6 +79,21 @@
 		return seed && place.lat === seed.lat && place.lng === seed.lng ? $t('checkin.pickHint') : $t('checkin.picked');
 	});
 
+	/** Finds out what the place is called. */
+	function describe({ lat, lng }: { lat: number; lng: number }, fillName = true) {
+		const current = ++lookups;
+		clearTimeout(lookupTimer);
+		address = '';
+		if (fillName && name === suggested) name = suggested = '';
+		// The map may still be on its way to the spot.
+		lookup = new Promise<void>((resolve) => (lookupTimer = setTimeout(resolve, 400))).then(async () => {
+			const found = await lookupPlace(lat, lng).catch(() => null);
+			if (!found || current !== lookups) return;
+			address = found.address;
+			if (fillName && !name) name = suggested = [...found.name].slice(0, 100).join('');
+		});
+	}
+
 	async function locate() {
 		const current = ++request;
 		locating = true;
@@ -79,6 +103,7 @@
 			if (current !== request) return;
 			place = { lat: position.lat, lng: position.lng };
 			accuracy = position.accuracy;
+			describe(place);
 			picker?.moveTo(place, position.accuracy > 1000 ? 13 : 16);
 		} catch (reason) {
 			if (current === request) locateError = reason instanceof LocateError ? reason.reason : 'unavailable';
@@ -94,6 +119,7 @@
 		locateError = '';
 		accuracy = null;
 		place = next;
+		describe(next);
 	}
 
 	async function save(event: SubmitEvent) {
@@ -102,7 +128,9 @@
 		saving = true;
 		error = '';
 		try {
-			const input = { ...place, time: time || defaultTime(), name: name.trim(), note: note.trim() };
+			// The address is nice to have, but not worth a long wait.
+			if (!address && lookup) await Promise.race([lookup, new Promise((resolve) => setTimeout(resolve, 3000))]);
+			const input = { ...place, time: time || defaultTime(), name: name.trim(), address: [...address].slice(0, 500).join(''), note: note.trim() };
 			onsaved(seed ? await updateCheckin(seed.id, input) : await createCheckin(input));
 		} catch (reason) {
 			error = `${$t('checkin.saveFailed')}${reason instanceof Error && reason.message ? `: ${reason.message}` : ''}`;
@@ -120,8 +148,11 @@
 	onMount(() => {
 		// For an earlier day, where the person is now says little.
 		if (!seed && day === opened) void locate();
+		// Checked in before addresses were recorded.
+		if (seed && !seed.address) describe(seed, false);
 		return () => {
 			request++;
+			lookups++;
 		};
 	});
 </script>
@@ -144,6 +175,7 @@
 				<span>{status}</span>
 				{#if place && !locating}<span class="coordinates">{formatCoordinates(place.lat, place.lng)}</span>{/if}
 			</p>
+			{#if place && address}<p class="address">{address}</p>{/if}
 
 			<input class="field" bind:value={name} maxlength="100" aria-label={$t('checkin.name')} placeholder={$t('checkin.namePlaceholder')} />
 			<textarea class="field" rows="2" bind:value={note} maxlength="2000" aria-label={$t('checkin.note')} placeholder={$t('checkin.notePlaceholder')}></textarea>
@@ -240,6 +272,15 @@
 
 	.coordinates {
 		font-variant-numeric: tabular-nums;
+	}
+
+	.address {
+		margin-top: 4px;
+		padding: 0 2px;
+		color: hsl(var(--foreground));
+		font-size: 13px;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
 	}
 
 	.field {

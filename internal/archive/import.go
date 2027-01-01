@@ -423,7 +423,7 @@ func (im *importer) checkin(c Checkin) error {
 		err = errors.New("coordinates out of range")
 	}
 	if err == nil {
-		_, err = im.s.SaveCheckin(&store.Checkin{Owner: im.userID, Lat: c.Lat, Lng: c.Lng, Time: c.Time, Name: c.Name, Note: c.Note})
+		_, err = im.s.SaveCheckin(&store.Checkin{Owner: im.userID, Lat: c.Lat, Lng: c.Lng, Time: c.Time, Name: c.Name, Address: c.Address, Note: c.Note})
 	}
 	if err != nil {
 		im.stats.Checkins.Failed++

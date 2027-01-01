@@ -73,6 +73,7 @@
 		</button>
 	</header>
 
+	{#if checkin.address}<p class="address">{checkin.address}</p>{/if}
 	{#if checkin.note}<p class="note">{checkin.note}</p>{/if}
 
 	<button type="button" class="entry" onclick={() => onopen(day)}>
@@ -161,6 +162,14 @@
 		flex-shrink: 0;
 		width: 16px;
 		height: 16px;
+	}
+
+	.address {
+		margin-top: 10px;
+		color: hsl(var(--muted-foreground));
+		font-size: 13px;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
 	}
 
 	.note {

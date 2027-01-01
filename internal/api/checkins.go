@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -10,13 +11,16 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/songtianlun/diarum/internal/auth"
+	"github.com/songtianlun/diarum/internal/geocode"
+	"github.com/songtianlun/diarum/internal/logger"
 	"github.com/songtianlun/diarum/internal/store"
 )
 
 const (
-	checkinNameMaxRunes = 100
-	checkinNoteMaxRunes = 2000
-	checkinTimeLayout   = "2006-01-02 15:04:05"
+	checkinNameMaxRunes    = 100
+	checkinNoteMaxRunes    = 2000
+	checkinAddressMaxRunes = 500
+	checkinTimeLayout      = "2006-01-02 15:04:05"
 )
 
 type checkinRequest struct {
@@ -28,11 +32,14 @@ type checkinRequest struct {
 	Time string `json:"time"`
 	Name string `json:"name"`
 	Note string `json:"note"`
+	// Address is what a map service calls the place. Omitted, an existing
+	// check-in keeps its address for as long as it stays where it is.
+	Address *string `json:"address"`
 }
 
 // RegisterCheckinRoutes serves check-ins: places the user recorded by hand,
 // listed together with the photos that know where they were taken.
-func RegisterCheckinRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.MiddlewareFunc) {
+func RegisterCheckinRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.MiddlewareFunc, geocoder *geocode.Geocoder) {
 	group := e.Group("/api/v1/checkins", authMiddleware)
 
 	// ?start= and ?end= (YYYY-MM-DD, inclusive) narrow the list; ?source=
@@ -61,8 +68,31 @@ func RegisterCheckinRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.Mid
 		return c.JSON(http.StatusOK, map[string]any{"checkins": checkins})
 	})
 
+	// What the place at lat and lng is called, empty when nobody knows; lang is
+	// the language to answer in. A POST, as URLs end up in access logs.
+	group.POST("/place", func(c echo.Context) error {
+		var body struct {
+			Lat  *float64 `json:"lat"`
+			Lng  *float64 `json:"lng"`
+			Lang string   `json:"lang"`
+		}
+		if err := c.Bind(&body); err != nil {
+			return badRequest("Invalid request body", err)
+		}
+		if body.Lat == nil || body.Lng == nil || !validCoordinates(*body.Lat, *body.Lng) {
+			return badRequest("lat and lng must be coordinates", nil)
+		}
+		place, err := geocoder.Reverse(c.Request().Context(), *body.Lat, *body.Lng, body.Lang)
+		if err != nil {
+			// The coordinates are left out: a log is no place for them.
+			logger.Warn("[checkins] address look-up failed: %v", withoutURL(err))
+			return echo.NewHTTPError(http.StatusBadGateway, "Failed to look up the address")
+		}
+		return c.JSON(http.StatusOK, place)
+	})
+
 	group.POST("", func(c echo.Context) error {
-		checkin, err := bindCheckin(c)
+		checkin, _, err := bindCheckin(c)
 		if err != nil {
 			return err
 		}
@@ -81,17 +111,22 @@ func RegisterCheckinRoutes(e *echo.Echo, s *store.Store, authMiddleware echo.Mid
 	})
 
 	group.PUT("/:id", func(c echo.Context) error {
-		checkin, err := bindCheckin(c)
+		checkin, hasAddress, err := bindCheckin(c)
 		if err != nil {
 			return err
 		}
 		checkin.ID = c.PathParam("id")
-		if checkin.Time == "" {
+		if checkin.Time == "" || !hasAddress {
 			current, err := s.GetCheckin(checkin.Owner, checkin.ID)
 			if err != nil {
 				return checkinError(err, "Failed to load check-in")
 			}
-			checkin.Time = current.Time
+			if checkin.Time == "" {
+				checkin.Time = current.Time
+			}
+			if !hasAddress && checkin.Lat == current.Lat && checkin.Lng == current.Lng {
+				checkin.Address = current.Address
+			}
 		}
 		return saveCheckin(c, s, checkin)
 	})
@@ -116,29 +151,51 @@ func checkinResponse(checkin *store.Checkin) store.CheckinPoint {
 	return store.CheckinPoint{Checkin: *checkin, Source: store.CheckinManual}
 }
 
-func bindCheckin(c echo.Context) (*store.Checkin, error) {
+// withoutURL drops the address requested from an error, and with it the
+// coordinates.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
+}
+
+func validCoordinates(lat, lng float64) bool {
+	return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
+}
+
+// bindCheckin also reports whether the request says what the address is.
+func bindCheckin(c echo.Context) (*store.Checkin, bool, error) {
 	var body checkinRequest
 	if err := c.Bind(&body); err != nil {
-		return nil, badRequest("Invalid request body", err)
+		return nil, false, badRequest("Invalid request body", err)
 	}
 	if body.Lat == nil || body.Lng == nil {
-		return nil, badRequest("lat and lng are required", nil)
+		return nil, false, badRequest("lat and lng are required", nil)
 	}
-	if *body.Lat < -90 || *body.Lat > 90 || *body.Lng < -180 || *body.Lng > 180 {
-		return nil, badRequest("lat or lng is out of range", nil)
+	if !validCoordinates(*body.Lat, *body.Lng) {
+		return nil, false, badRequest("lat or lng is out of range", nil)
 	}
 	at, ok := parseCheckinTime(body.Time)
 	if !ok {
-		return nil, badRequest("time must be YYYY-MM-DD HH:MM:SS", nil)
+		return nil, false, badRequest("time must be YYYY-MM-DD HH:MM:SS", nil)
 	}
 	name, note := strings.TrimSpace(body.Name), strings.TrimSpace(body.Note)
 	if utf8.RuneCountInString(name) > checkinNameMaxRunes {
-		return nil, badRequest("name is too long", nil)
+		return nil, false, badRequest("name is too long", nil)
 	}
 	if utf8.RuneCountInString(note) > checkinNoteMaxRunes {
-		return nil, badRequest("note is too long", nil)
+		return nil, false, badRequest("note is too long", nil)
 	}
-	return &store.Checkin{Owner: auth.CurrentUser(c).ID, Lat: *body.Lat, Lng: *body.Lng, Time: at, Name: name, Note: note}, nil
+	address := ""
+	if body.Address != nil {
+		address = strings.TrimSpace(*body.Address)
+	}
+	if utf8.RuneCountInString(address) > checkinAddressMaxRunes {
+		return nil, false, badRequest("address is too long", nil)
+	}
+	return &store.Checkin{Owner: auth.CurrentUser(c).ID, Lat: *body.Lat, Lng: *body.Lng, Time: at, Name: name, Address: address, Note: note}, body.Address != nil, nil
 }
 
 // parseCheckinTime normalizes a local time, also as <input type=
