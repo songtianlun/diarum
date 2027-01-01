@@ -43,12 +43,32 @@ export const photoMapEn = {
 	status: 'Photo locations',
 	located: 'On the map',
 	none: 'Without a location',
-	failed: 'Unreadable, retried later',
+	failed: 'Unreadable',
 	pending: 'Not read yet',
 	scan: 'Read now',
 	scanning: 'Reading photo locations… {done}/{total}',
 	scanFailed: "Couldn't start reading photos",
-	statusHint: 'New photos are read when uploaded, all others in the background.'
+	statusHint: 'New photos are read when uploaded, all others in the background.',
+	statusHintManual: 'New photos are read when uploaded. The background scan is off; read all others by hand.',
+	checkinsOffHint: "Photos don't count as check-ins, so they are not on this map.",
+	emptyHintManual: 'Check in where you are. Photos do not count as check-ins; you can change that in the settings.',
+	notCheckin: "This photo isn't a check-in. Here is where it was taken.",
+	openSettings: 'Settings',
+	settings: {
+		title: 'Photo locations',
+		desc: 'Diarum reads where a photo was taken from the original file when you upload it.',
+		checkins: 'Check in from photos automatically',
+		checkinsDesc: 'Photos with a location show up as check-ins on the map and in the entry of the day. Turning this off hides all of them, and keeps the check-ins you made by hand and the locations in the photo details.',
+		autoScan: 'Scan in the background',
+		autoScanDesc: 'Every 10 minutes, read photos that were imported, restored or could not be read before. New uploads are read either way.',
+		located: 'With a location',
+		scan: 'Scan now',
+		scanning: 'Scanning… {done}/{total}',
+		upToDate: 'All photos have been read',
+		waiting: '{count} photo(s) to read',
+		loadFailed: "Couldn't load the photo locations",
+		saveFailed: "Couldn't save the setting"
+	}
 };
 
 export const photoMapZh: typeof photoMapEn = {
@@ -95,10 +115,30 @@ export const photoMapZh: typeof photoMapEn = {
 	status: '照片位置识别',
 	located: '已在地图上',
 	none: '没有位置信息',
-	failed: '读取失败，稍后重试',
+	failed: '读取失败',
 	pending: '等待识别',
 	scan: '立即识别',
 	scanning: '正在识别照片位置… {done}/{total}',
 	scanFailed: '无法开始识别',
-	statusHint: '新照片上传时即识别，其余照片在后台自动识别。'
+	statusHint: '新照片上传时即识别，其余照片在后台自动识别。',
+	statusHintManual: '新照片上传时即识别。后台自动扫描已关闭，其余照片需手动识别。',
+	checkinsOffHint: '照片自动打卡已关闭，照片不会显示在地图上。',
+	emptyHintManual: '在当前位置打个卡吧。照片自动打卡已关闭，可在设置中开启。',
+	notCheckin: '这张照片未计入打卡，这是它的拍摄位置。',
+	openSettings: '前往设置',
+	settings: {
+		title: '照片位置与打卡',
+		desc: '上传照片时，Diarum 会自动从原图中读取拍摄位置。',
+		checkins: '根据照片自动生成打卡',
+		checkinsDesc: '带位置的照片会作为打卡点，显示在打卡地图和当天的日记中。关闭后所有照片打卡点都会隐藏，手动打卡和照片详情中的位置不受影响。',
+		autoScan: '后台自动扫描',
+		autoScanDesc: '每 10 分钟检查一次，识别导入、恢复或之前读取失败的照片。新上传的照片不受此开关影响。',
+		located: '有位置信息',
+		scan: '立即扫描',
+		scanning: '正在扫描… {done}/{total}',
+		upToDate: '所有照片都已识别',
+		waiting: '{count} 张照片待识别',
+		loadFailed: '照片位置信息加载失败',
+		saveFailed: '设置保存失败'
+	}
 };

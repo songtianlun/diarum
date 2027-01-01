@@ -93,8 +93,8 @@
 
 	/**
 	 * Links from elsewhere: /map?photo=<id> (library) and ?checkin=<id> open
-	 * on that spot (&at=<lat>,<lng> says where a check-in was, in case it is
-	 * gone or was imported under another ID), ?day=<date> (diary) on everything of that day.
+	 * on that spot (&at=<lat>,<lng> says where it was, in case a check-in is
+	 * gone or was imported under another ID, or photos are no check-ins), ?day=<date> (diary) on everything of that day.
 	 */
 	function focusLinked() {
 		const params = page.url.searchParams;
@@ -110,11 +110,11 @@
 		const located = at.length === 2 && at.every(Number.isFinite) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 		const spot =
 			spots.find((candidate) => candidate.id === id) ??
-			(located && spots.find((candidate) => candidate.kind === 'checkin' && Math.abs(candidate.lat - lat) < 1e-5 && Math.abs(candidate.lng - lng) < 1e-5));
+			(located && !params.has('photo') && spots.find((candidate) => candidate.kind === 'checkin' && Math.abs(candidate.lat - lat) < 1e-5 && Math.abs(candidate.lng - lng) < 1e-5));
 		if (!spot) {
 			if (!located) return;
 			initialView = { lat, lng, zoom: FOCUS_ZOOM };
-			say($t('checkin.gone'));
+			say($t(params.has('photo') ? 'photoMap.notCheckin' : 'checkin.gone'));
 			return;
 		}
 		initialView = { lat: spot.lat, lng: spot.lng, zoom: FOCUS_ZOOM };
@@ -131,7 +131,7 @@
 	async function poll() {
 		if (phase !== 'ready' || document.hidden) return;
 		// Photos wait to be read, or are being read: watch the progress.
-		if (!status?.running && !status?.pending) return;
+		if (!status?.running && !(status?.pending && status.auto_scan)) return;
 		try {
 			const next = await fetchPhotoMapStatus();
 			if (next.located !== status.located) await load();
@@ -366,11 +366,13 @@
 						<dl>
 							{#each ['located', 'none', 'pending', 'failed'] as const as key}
 								{#if status[key] || key === 'located' || key === 'none'}
-									<div><dt>{$t(`photoMap.${key}`)}</dt><dd>{status[key]}</dd></div>
+									<div><dt>{$t(key === 'located' && !status.checkins ? 'photoMap.settings.located' : `photoMap.${key}`)}</dt><dd>{status[key]}</dd></div>
 								{/if}
 							{/each}
 						</dl>
-						<p class="hint">{$t('photoMap.statusHint')}</p>
+						<p class="hint">{$t(status.auto_scan ? 'photoMap.statusHint' : 'photoMap.statusHintManual')}</p>
+						{#if !status.checkins}<p class="hint">{$t('photoMap.checkinsOffHint')}</p>{/if}
+						<p class="hint"><a class="underline hover:text-foreground" href="/settings#image-upload">{$t('photoMap.openSettings')}</a></p>
 						{#if status.pending || status.failed}
 							<button type="button" class="primary" disabled={scanning} onclick={scan}>{$t('photoMap.scan')}</button>
 						{/if}
@@ -384,12 +386,18 @@
 					<div class="empty pointer-events-auto">
 						<svg class="mx-auto w-10 h-10 text-muted-foreground/60" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" stroke-width="1.5" /></svg>
 						<p class="mt-3 text-base font-semibold text-foreground">{$t('photoMap.emptyTitle')}</p>
-						<p class="mt-1.5 text-sm text-muted-foreground">{$t('photoMap.emptyHint')}</p>
-						{#if status?.pending}<p class="mt-1.5 text-sm font-medium text-foreground">{$t('photoMap.emptyPending', { count: status.pending })}</p>{/if}
-						<ul class="mt-3 space-y-1.5 text-left text-xs text-muted-foreground">
-							<li>{$t('photoMap.emptyIos')}</li>
-							<li>{$t('photoMap.emptyAndroid')}</li>
-						</ul>
+						<p class="mt-1.5 text-sm text-muted-foreground">{$t(status?.checkins === false ? 'photoMap.emptyHintManual' : 'photoMap.emptyHint')}</p>
+						{#if status?.checkins === false}
+							<a class="mt-3 inline-block text-sm text-primary hover:underline" href="/settings#image-upload">{$t('photoMap.openSettings')}</a>
+						{:else}
+							{#if status?.pending}
+								<p class="mt-1.5 text-sm font-medium text-foreground">{status.auto_scan || scanning ? $t('photoMap.emptyPending', { count: status.pending }) : $t('photoMap.settings.waiting', { count: status.pending })}</p>
+							{/if}
+							<ul class="mt-3 space-y-1.5 text-left text-xs text-muted-foreground">
+								<li>{$t('photoMap.emptyIos')}</li>
+								<li>{$t('photoMap.emptyAndroid')}</li>
+							</ul>
+						{/if}
 					</div>
 				</div>
 			{:else}

@@ -62,6 +62,27 @@ func TestLocatorScansEverything(t *testing.T) {
 	}
 }
 
+func TestLocatorAutoScanOff(t *testing.T) {
+	env := newTestEnv(t)
+	env.addPhoto(t, "p", exiftest.JPEG(10, 20, ""))
+	if err := env.store.SetSetting(env.user.ID, store.SettingAutoLocate, false, false); err != nil {
+		t.Fatal(err)
+	}
+	l := newTestLocator(env)
+	l.RunAll(context.Background())
+	if got := env.stats(t); got.Pending != 1 {
+		t.Fatalf("scheduled run with the scan off: %+v", got)
+	}
+	// By hand it still works.
+	if err := l.Request(context.Background(), env.user.ID); err != nil {
+		t.Fatal(err)
+	}
+	l.Wait()
+	if got := env.stats(t); got.Located != 1 {
+		t.Fatalf("requested run with the scan off: %+v", got)
+	}
+}
+
 func TestLocatorStopsWhenStorageIsDown(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
 	defer server.Close()

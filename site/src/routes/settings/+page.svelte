@@ -66,6 +66,7 @@
 	import type { ChartPoint } from '$lib/components/stats/types';
 	import Footer from '$lib/components/ui/Footer.svelte';
 	import BackupSettings from '$lib/components/settings/BackupSettings.svelte';
+	import PhotoLocationSettings from '$lib/components/settings/PhotoLocationSettings.svelte';
 	import MediaLibrarySettings from '$lib/components/settings/MediaLibrarySettings.svelte';
 	import VisitStats from '$lib/components/visits/VisitStats.svelte';
 	import { docsUrl } from '$lib/utils/docs';
@@ -2811,6 +2812,8 @@ curl "{getBaseUrl()}/api/v1/diaries?token={tokenStatus.token}&date={new Date().t
 						{$t('video.uploadNote')}
 					</p>
 				</div>
+
+				<PhotoLocationSettings />
 
 				{#if originalImageUploadSettings.provider === 'local' || originalImageUploadSettings.provider === 's3'}
 					{#key originalImageUploadSettings.provider}

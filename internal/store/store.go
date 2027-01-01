@@ -1153,6 +1153,15 @@ func (s *Store) GetSetting(userID, key string) (any, error) {
 	return value, nil
 }
 
+// enabledSetting reads a switch that is on unless the user turned it off.
+func (s *Store) enabledSetting(userID, key string) (bool, error) {
+	value, err := s.GetSetting(userID, key)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	return value != false, nil
+}
+
 func (s *Store) SetSetting(userID, key string, value any, encrypted bool) error {
 	id, err := GenerateID()
 	if err != nil {

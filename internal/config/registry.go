@@ -77,6 +77,10 @@ var ConfigRegistry = map[string]ConfigMeta{
 	"media.trash_retention_days": {Type: "int", Default: 30, Min: 0, Max: 3650},
 	// Move images no entry uses any more to the trash automatically.
 	"media.auto_clean_unlinked": {Type: "bool", Default: false},
+	// Read the locations of stored photos in the background.
+	store.SettingAutoLocate: {Type: "bool", Default: true},
+	// Show photos that know where they were taken as check-ins.
+	store.SettingPhotoCheckins: {Type: "bool", Default: true},
 
 	// Data backup to S3-compatible storage (see internal/backup)
 	"backup.enabled":             {Type: "bool", Default: false, Encrypted: false},

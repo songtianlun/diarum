@@ -53,7 +53,7 @@
 	{#if item.media.location}
 		{@const location = item.media.location}
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3 text-xs text-white/60">
-			<a class="info-chip location" href="/map?photo={encodeURIComponent(item.media.id ?? '')}" title={$t('photoMap.showOnMap')}>
+			<a class="info-chip location" href="/map?photo={encodeURIComponent(item.media.id ?? '')}&at={location.lat},{location.lng}" title={$t('photoMap.showOnMap')}>
 				<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21s-7-6.1-7-11a7 7 0 1114 0c0 4.9-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" stroke-width="2" /></svg>
 				<span class="tabular-nums">{formatCoordinates(location.lat, location.lng)}</span>
 				<span class="text-white/60">{$t('photoMap.showOnMap')} →</span>
