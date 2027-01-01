@@ -36,6 +36,8 @@
 	let picking = false;
 	/** The place under the pin, in WGS84 whatever the base map uses. */
 	let center = { lat: 0, lng: 0 };
+	/** The zoom asked for by moveTo before the map was there. */
+	let pendingZoom = 0;
 
 	const stored = storedBase();
 	let base = $state(stored.id);
@@ -47,13 +49,14 @@
 	export function moveTo(next: { lat: number; lng: number }, zoom = 16) {
 		picking = false;
 		center = { lat: next.lat, lng: next.lng };
-		map?.setView(place(next), Math.max(zoom, map.getZoom()));
+		if (map) map.setView(place(next), Math.max(zoom, map.getZoom()));
+		else pendingZoom = zoom;
 	}
 
 	onMount(() => {
 		let gone = false;
 		let observer: ResizeObserver | undefined;
-		center = { lat: view.lat, lng: view.lng };
+		if (!pendingZoom) center = { lat: view.lat, lng: view.lng };
 		void import('leaflet').then((module) => {
 			if (gone) return;
 			L = (module as unknown as { default?: typeof Leaflet }).default ?? module;
@@ -69,7 +72,7 @@
 				doubleClickZoom: false
 			});
 			L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(created);
-			created.setView(place(center), view.zoom, { animate: false });
+			created.setView(place(center), Math.max(view.zoom, pendingZoom), { animate: false });
 			created.on('dragstart', () => {
 				picking = true;
 				moving = true;

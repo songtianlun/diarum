@@ -15,19 +15,22 @@
 	import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 	import Focus from '@tiptap/extension-focus';
 	import { common, createLowlight } from 'lowlight';
-	import { DOMSerializer, type Fragment } from '@tiptap/pm/model';
+	import { DOMSerializer, type Fragment, type Node as ProseNode } from '@tiptap/pm/model';
 	import { TextSelection } from '@tiptap/pm/state';
 	import { validateUploadSource } from '$lib/utils/uploadImage';
 	import { validateVideoFile, VIDEO_ACCEPT } from '$lib/utils/video';
 	import { groupLiveFiles, isImageFile, isVideoFile } from '$lib/utils/livePhoto';
 	import { t } from '$lib/i18n';
 	import { SlashCommands } from './SlashCommands';
-	import { getSuggestionItems, setImageUploadTrigger, setGalleryPickerTrigger, setImageUrlTrigger } from './commands';
+	import { getSuggestionItems, setImageUploadTrigger, setGalleryPickerTrigger, setImageUrlTrigger, setCheckinTrigger } from './commands';
 	import { suggestionRenderer, showCommandMenu } from './suggestionRenderer';
 	import TouchToolbar from './TouchToolbar.svelte';
 	import { isTouchDevice } from '$lib/utils/touch';
 	import MediaPicker from './MediaPicker.svelte';
 	import ImageUrlDialog from './ImageUrlDialog.svelte';
+	import { CHECKIN_LINK, CheckinMaps, checkinNode } from '$lib/components/checkin/entryMaps';
+	import CheckinSheet from '$lib/components/checkin/CheckinSheet.svelte';
+	import type { Checkin } from '$lib/api/checkins';
 	import { UploadQueue, type UploadNotice } from './uploadQueue';
 	import { insertAttrs, type ImageInsert } from './ImageNodeView';
 
@@ -36,6 +39,8 @@
 	export let placeholder = 'Start writing...';
 	export let selectedContent: string = '';
 	export let emptyStatePrompt: string = '';
+	/** The day the entry is for. */
+	export let date = '';
 
 	/** Touch devices: how far the photo button stays from the page's bottom. */
 	export let touchBottom = '1.25rem';
@@ -53,6 +58,7 @@
 	let uploadErrorTimer: ReturnType<typeof setTimeout> | undefined;
 	let showMediaPicker = false;
 	let showImageUrlDialog = false;
+	let showCheckin = false;
 	// Where to insert once a dialog closes; the dialog takes focus from the editor.
 	let insertPos: number | null = null;
 	let isFocused = false;
@@ -210,11 +216,21 @@
 	}
 
 	/**
-	 * Adds pictures below the line with the cursor, without splitting it, and
-	 * goes on in the line after them. The editor is not focused: phones would
-	 * open the keyboard and jump to the top of the entry.
+	 * Adds pictures without focusing the editor: phones would open the
+	 * keyboard and jump to the top of the entry.
 	 */
 	function insertOnTouch(images: Record<string, any>[]) {
+		if (!editor) return;
+		const { image } = editor.schema.nodes;
+		insertBelow(images.map((attrs) => image.create(attrs)));
+	}
+
+	/**
+	 * Adds nodes below the line with the cursor, without splitting it, and
+	 * goes on in the line after them. An empty line makes way for them;
+	 * `keepLine` leaves one to go on writing in.
+	 */
+	function insertBelow(nodes: ProseNode[], keepLine = false) {
 		if (!editor) return;
 		const { state, view } = editor;
 		const { doc, schema, selection, tr } = state;
@@ -228,10 +244,10 @@
 		} else if (last?.type === schema.nodes.paragraph && last.content.size === 0) {
 			from = to - last.nodeSize;
 		}
-		const nodes = images.map((attrs) => schema.nodes.image.create(attrs));
 		tr.replaceWith(from, to, nodes);
 		const after = from + nodes.reduce((size, node) => size + node.nodeSize, 0);
-		if (!tr.doc.nodeAt(after)?.isTextblock) tr.insert(after, schema.nodes.paragraph.create());
+		const next = tr.doc.nodeAt(after);
+		if (!next?.isTextblock || (keepLine && from < to && next.content.size > 0)) tr.insert(after, schema.nodes.paragraph.create());
 		tr.setSelection(TextSelection.create(tr.doc, after + 1));
 		view.dispatch(tr);
 		cursorPlaced = true;
@@ -281,6 +297,21 @@
 	function handleImageUrl() {
 		insertPos = editor?.state.selection.from ?? null;
 		showImageUrlDialog = true;
+	}
+
+	function openCheckin() {
+		showCheckin = true;
+	}
+
+	function closeCheckin() {
+		showCheckin = false;
+		if (!touch) focusInPlace();
+	}
+
+	function insertCheckin(checkin: Checkin) {
+		if (!editor || editor.isDestroyed) return;
+		insertBelow([checkinNode(editor.schema, checkin)], true);
+		closeCheckin();
 	}
 
 	function insertImagesAtSavedPos(images: ImageInsert[]) {
@@ -369,7 +400,7 @@
 
 	/** Where a check-in written down in the entry leads, if that was hit. */
 	function checkinLink(event: MouseEvent): string | null {
-		const link = event.target instanceof Element ? event.target.closest('a[href^="/map?checkin="]') : null;
+		const link = event.target instanceof Element ? event.target.closest(CHECKIN_LINK) : null;
 		return link?.getAttribute('href') ?? null;
 	}
 
@@ -379,6 +410,7 @@
 		// Register gallery picker trigger for slash commands
 		setGalleryPickerTrigger(handleGalleryPicker);
 		setImageUrlTrigger(handleImageUrl);
+		setCheckinTrigger(openCheckin);
 
 		editor = new Editor({
 			element: editorElement,
@@ -407,6 +439,7 @@
 				Link.configure({
 					openOnClick: false,
 				}),
+				CheckinMaps,
 				Underline,
 				Highlight.configure({
 					multicolor: true,
@@ -507,6 +540,7 @@
 		// Cleanup gallery picker trigger
 		setGalleryPickerTrigger(null);
 		setImageUrlTrigger(null);
+		setCheckinTrigger(null);
 		uploadQueue.destroy();
 		clearTimeout(uploadErrorTimer);
 		editor?.destroy();
@@ -581,6 +615,7 @@
 		focused={isFocused}
 		restBottom={touchBottom}
 		onimage={handleSlashImage}
+		oncheckin={openCheckin}
 		ongallery={handleGalleryPicker}
 		onimageurl={handleImageUrl}
 	/>
@@ -591,6 +626,10 @@
 		onInsert={(image) => insertImagesAtSavedPos([image])}
 		onClose={() => (showImageUrlDialog = false)}
 	/>
+{/if}
+
+{#if showCheckin}
+	<CheckinSheet {date} inEntry onclose={closeCheckin} onsaved={insertCheckin} />
 {/if}
 
 {#if showMediaPicker}

@@ -15,6 +15,7 @@
 		checkin = null,
 		date = '',
 		view = null,
+		inEntry = false,
 		onclose,
 		onsaved,
 		onpicked
@@ -25,6 +26,8 @@
 		date?: string;
 		/** Where the map opens until the location is known. */
 		view?: MapView | null;
+		/** It goes into the entry being written, which says the rest: no note. */
+		inEntry?: boolean;
 		onclose: () => void;
 		onsaved?: (saved: CheckinPoint) => void;
 		/** Takes the place without checking in; the time only when picked by hand. */
@@ -183,7 +186,7 @@
 			{#if place && address}<p class="address">{address}</p>{/if}
 
 			<input class="field" bind:value={name} maxlength="100" aria-label={$t('checkin.name')} placeholder={$t('checkin.namePlaceholder')} />
-			{#if !onpicked}
+			{#if !onpicked && !inEntry}
 				<textarea class="field" rows="2" bind:value={note} maxlength="2000" aria-label={$t('checkin.note')} placeholder={$t('checkin.notePlaceholder')}></textarea>
 			{/if}
 
@@ -209,7 +212,7 @@
 
 		{#snippet footer()}
 			<button type="submit" form="checkin-form" class="submit" disabled={!place || locating || saving}>
-				{$t(saving ? 'checkin.saving' : seed ? 'checkin.save' : onpicked ? 'checkin.addToNote' : 'checkin.action')}
+				{$t(saving ? 'checkin.saving' : seed ? 'checkin.save' : onpicked ? 'checkin.addToNote' : inEntry ? 'checkin.insert' : 'checkin.action')}
 			</button>
 		{/snippet}
 	</Sheet>

@@ -1,0 +1,88 @@
+/* A still picture of the map around a place; see snapshot.ts. */
+.map-snapshot {
+	position: relative;
+	display: block;
+	overflow: hidden;
+	isolation: isolate;
+	/* Streets, roughly: what shows until the tiles are there, or without them. */
+	background:
+		linear-gradient(hsl(var(--foreground) / 0.05) 2px, transparent 2px) 0 50% / 100% 44px,
+		linear-gradient(90deg, hsl(var(--foreground) / 0.05) 2px, transparent 2px) 50% 0 / 62px 100%,
+		hsl(var(--muted));
+}
+
+.map-snapshot-tiles {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 0;
+	height: 0;
+}
+
+/* Entries style their images, each visual style in its own way; a tile is none of them. */
+.map-snapshot .map-snapshot-tiles img[alt=''] {
+	position: absolute;
+	width: 256px;
+	max-width: none;
+	height: 256px;
+	margin: 0;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	opacity: 0;
+	transition: opacity 0.25s ease;
+}
+
+.map-snapshot .map-snapshot-tiles img[alt=''].loaded {
+	opacity: 1;
+}
+
+/* Its tip is on the place. */
+.map-snapshot .map-snapshot-pin {
+	position: absolute;
+	bottom: 50%;
+	left: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	margin: 0 0 6px -16px;
+	border: 2.5px solid #fff;
+	/* Round where the Windows 95 style squares everything off, too. */
+	border-radius: 50% 50% 3px 50% !important;
+	background: linear-gradient(135deg, hsl(14 70% 48%), hsl(24 78% 58%));
+	color: #fff;
+	box-shadow: 0 3px 10px rgb(0 0 0 / 0.35);
+	transform: rotate(45deg);
+}
+
+.map-snapshot-pin svg {
+	width: 15px;
+	height: 15px;
+	transform: rotate(-45deg);
+}
+
+.map-snapshot-credit {
+	position: absolute;
+	right: 5px;
+	bottom: 5px;
+	padding: 0 5px;
+	border-radius: 5px;
+	background: hsl(var(--card) / 0.75);
+	color: hsl(var(--muted-foreground));
+	font-family: ui-sans-serif, system-ui, sans-serif;
+	font-size: 9px;
+	font-weight: 400;
+	line-height: 1.6;
+}
+
+.map-snapshot-credit[hidden] {
+	display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.map-snapshot .map-snapshot-tiles img[alt=''] {
+		transition: none;
+	}
+}
